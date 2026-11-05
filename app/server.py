@@ -288,6 +288,18 @@ class Handler(BaseHTTPRequestHandler):
 
             return private_close
 
+        # ---- 阅读界面内随时切换无痕：保持同一书籍 id，页面无需重载
+        if path == "/api/private/set" and method == "POST":
+            def private_set(qs, body, p):
+                bid = str(body.get("id") or "")
+                enabled = bool(body.get("enabled"))
+                meta = ctx.lib.set_private(bid, enabled)
+                if meta is None:
+                    raise BookError("书籍不存在或状态已改变")
+                return {"ok": True, "id": bid, "private": bool(meta.get("private")), "meta": meta}
+
+            return private_set
+
         # ---- 书籍
         m = re.fullmatch(r"/api/book/([0-9a-f]{12})", path)
         if m and method == "GET":

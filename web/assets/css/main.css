@@ -124,6 +124,7 @@ kbd {
   display: grid; place-items: center; cursor: pointer; transition: background var(--t-fast);
 }
 .win-ctl button:hover { background: var(--surface-3); color: var(--text); }
+.win-ctl button.on { color: var(--accent); }
 .win-ctl button.close:hover { background: #C42B1C; color: #fff; }
 
 /* ============================================================ 布局骨架 */
@@ -298,6 +299,9 @@ kbd {
   border: 1px solid var(--accent); border-radius: var(--r-full); color: var(--accent);
   background: var(--accent-soft); font-size: 11px; font-weight: 650; letter-spacing: .3px;
 }
+/* 作者样式里的 display 会盖掉浏览器默认的 [hidden]，必须显式声明 */
+[hidden] { display: none !important; }
+.reader.is-private > .r-bar:not(.btm) { box-shadow: inset 0 -2px 0 var(--accent); }
 .r-sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; flex: none; }
 .r-spacer { flex: 1; }
 

@@ -1,6 +1,6 @@
 // 漫画阅读器：CBZ / CBR / CB7 / CBT / 图片文件夹
-import { api, bridge } from './api.js';
-import { icon, esc, debounce, patchSettings } from './ui.js';
+import { api } from './api.js';
+import { icon, esc, debounce, patchSettings, syncPrivateUI, togglePrivateMode } from './ui.js';
 
 const FIT_MODES = [
   { key: 'fit-height', icon: 'fith', name: '适应高度' },
@@ -50,6 +50,7 @@ export class ComicReader {
     };
     this.$stage.addEventListener('wheel', this._onWheel, { passive: false });
 
+    syncPrivateUI(this);
     this.render();
     const hint = this.$('#hint');
     hint.classList.add('show');
@@ -63,7 +64,8 @@ export class ComicReader {
     <div class="r-bar">
       <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
       <div class="r-title" id="rtitle"></div>
-      ${this.meta.private ? '<span class="private-badge" title="本次阅读不加入书架，也不保存进度">隐私阅读</span>' : ''}
+      <span class="private-badge" id="privbadge" ${this.meta.private ? '' : 'hidden'} title="无痕阅读：不加入书架，也不保存进度与书签">无痕</span>
+      <button class="icon-btn ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privbtn" title="切换无痕阅读">${icon('private', 16)}</button>
       <button class="icon-btn" data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 16)}</button>
     </div>
     <div class="comic-stage" id="stage">
@@ -225,7 +227,7 @@ export class ComicReader {
   onAction(name, el) {
     switch (name) {
       case 'back': location.hash = '#/library'; break;
-      case 'fullscreen': bridge('window_action', 'fullscreen').catch(() => {}); break;
+      case 'private-toggle': togglePrivateMode(this); break;
       case 'prev': this.prev(); break;
       case 'next': this.next(); break;
       case 'fit': {
@@ -276,10 +278,6 @@ export class ComicReader {
       case 'Home': e.preventDefault(); this.go(0); break;
       case 'End': e.preventDefault(); this.go(this.total - 1); break;
       case 'Escape': location.hash = '#/library'; break;
-      case 'F11':
-        e.preventDefault();
-        bridge('window_action', 'fullscreen').catch(() => {});
-        break;
       default: break;
     }
   }

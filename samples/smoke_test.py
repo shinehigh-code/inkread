@@ -123,6 +123,31 @@ check("离线中译英", st == 200 and tr.get("direction") == "中 → 英" and 
 st, tr = post("/api/translate", {"text": "Hello, this is a local reader."})
 check("离线英译中", st == 200 and tr.get("direction") == "英 → 中" and "本地阅读器" in tr.get("text", ""), str(tr))
 
+# 2.3 阅读界面内随时切换无痕：保持同一书籍 id，书架与进度即时生效
+switch_id = next((b["id"] for b in books if b["kind"] == "md"), None)
+if switch_id:
+    st, on = post("/api/private/set", {"id": switch_id, "enabled": True})
+    shelf = json.loads(get("/api/library")[1])["books"]
+    live = json.loads(get(f"/api/book/{switch_id}")[1])
+    check("无痕切换保持同一书籍 id", st == 200 and on.get("id") == switch_id)
+    check("无痕开启后从书架移除", all(b["id"] != switch_id for b in shelf))
+    check("无痕开启后仍可继续阅读",
+          live.get("meta", {}).get("private") is True and len(live.get("toc", [])) > 0)
+    disk = json.loads(library_file.read_text("utf-8"))
+    check("无痕开启抹掉磁盘上的书", switch_id not in disk.get("books", {}))
+    before = library_file.read_bytes()
+    post(f"/api/book/{switch_id}/progress", {"chapter": 1, "page": 3, "pct": 0.6})
+    check("无痕期间不写进度", library_file.read_bytes() == before)
+
+    st, off = post("/api/private/set", {"id": switch_id, "enabled": False})
+    shelf2 = json.loads(get("/api/library")[1])["books"]
+    live2 = json.loads(get(f"/api/book/{switch_id}")[1])
+    check("退出无痕后重回书架", st == 200 and any(b["id"] == switch_id for b in shelf2))
+    check("退出无痕后恢复正常标记", live2.get("meta", {}).get("private") is False)
+    post(f"/api/book/{switch_id}/progress", {"chapter": 2, "page": 1, "pct": 0.5})
+    after = json.loads(library_file.read_text("utf-8"))
+    check("退出无痕后恢复保存进度", after["books"][switch_id]["progress"]["chapter"] == 2)
+
 # 3. GBK 小说
 novel = next((b for b in by_kind.get("txt", []) if b["fmt"] == "txt" and b["title"] == "雾港往事"), None)
 if novel:
@@ -142,12 +167,18 @@ if trad:
     check("繁→简转换", "码头" in ch1["html"] and "霧" not in ch1["html"], ch1["html"][:80])
     post("/api/settings", {"convert": "none"})
 
-# 5. Markdown + 数学
+# 5. Markdown：按标题分章，目录与章节总数必须严格一致（旧版两者不一致导致无法切章）
 md = next((b for b in by_kind.get("md", [])), None)
 if md:
-    ch = json.loads(get(f"/api/book/{md['id']}/chapter/0")[1])
-    check("md 渲染表格/公式", "<table>" in ch["html"] and "E_{tx}" in ch["html"] and "katex" not in ch["html"])
-    check("md 目录锚点", len(ch.get("anchors", [])) >= 3)
+    info = json.loads(get(f"/api/book/{md['id']}")[1])
+    toc = info["toc"]
+    chapters = [json.loads(get(f"/api/book/{md['id']}/chapter/{i}")[1]) for i in range(len(toc))]
+    all_html = "\n".join(c["html"] for c in chapters)
+    check("md 渲染表格/公式", "<table>" in all_html and "E_{tx}" in all_html and "katex" not in all_html)
+    check("md 目录锚点", len(chapters[0].get("anchors", [])) >= 3)
+    check("md 按标题分章", len(toc) >= 4, f"目录 {len(toc)} 项")
+    check("md 章节总数与目录一致", all(c["total"] == len(toc) for c in chapters))
+    check("md 章节标题与目录一致", [c["title"] for c in chapters] == [t["title"] for t in toc])
 
 # 6. EPUB
 epub = next((b for b in by_kind.get("epub", [])), None)

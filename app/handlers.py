@@ -126,6 +126,7 @@ class MdBook:
         raw = path.read_bytes()
         self.text, self.encoding = tp.decode_bytes(raw)
         self._html: dict[str, str] = {}
+        self._chapters: dict[str, list[dict]] = {}
 
     def meta(self) -> dict:
         title = ""
@@ -156,23 +157,63 @@ class MdBook:
         self._html[mode] = html
         return html
 
-    def toc(self, mode: str = "none") -> list[dict]:
-        soup = BeautifulSoup(self._render(mode), "html.parser")
-        out = []
-        for h in soup.find_all(["h1", "h2", "h3"]):
-            text = h.get_text().strip()
-            if text:
-                out.append({"title": text[:50], "anchor": h.get("id", "")})
+    def _chapters_for(self, mode: str) -> list[dict]:
+        """按顶层 h1/h2/h3 把整篇 Markdown 切成章节。
+
+        目录、上一章/下一章、进度条必须共用同一套索引。旧实现里 toc() 列出所有标题，
+        chapter() 却固定 total=1 且只接受 idx=0，于是目录点第二项就报「章节不存在」，
+        底部章节按钮也一直是禁用的 —— 这正是部分书籍无法切换章节的原因。
+        """
+        if mode in self._chapters:
+            return self._chapters[mode]
+        html = self._render(mode)
+        soup = BeautifulSoup(html, "html.parser")
+        body = soup.body or soup
+        fallback = self.meta()["title"]
+        groups: list[dict] = []
+        cur = None
+        for node in list(body.contents):
+            name = getattr(node, "name", None)
+            if name in ("h1", "h2", "h3"):
+                cur = {
+                    "title": (node.get_text(" ", strip=True) or fallback)[:50],
+                    "anchor": node.get("id", ""),
+                    "parts": [str(node)],
+                }
+                groups.append(cur)
+            else:
+                if cur is None:
+                    cur = {"title": fallback, "anchor": "", "parts": []}
+                    groups.append(cur)
+                cur["parts"].append(str(node))
+        if not groups:
+            groups = [{"title": fallback, "anchor": "", "parts": [html]}]
+        out = [
+            {"title": g["title"], "anchor": g["anchor"], "html": "".join(g["parts"])}
+            for g in groups
+        ]
+        if len(self._chapters) > 8:
+            self._chapters.clear()
+        self._chapters[mode] = out
         return out
 
+    def toc(self, mode: str = "none") -> list[dict]:
+        return [
+            {"title": c["title"], "index": i, "anchor": c["anchor"]}
+            for i, c in enumerate(self._chapters_for(mode))
+        ]
+
     def chapter(self, idx: int, mode: str = "none") -> dict:
-        if idx != 0:
+        chapters = self._chapters_for(mode)
+        if not 0 <= idx < len(chapters):
             raise BookError("章节不存在")
+        c = chapters[idx]
         return {
-            "index": 0,
-            "total": 1,
-            "title": self.meta()["title"],
-            "html": self._render(mode),
+            "index": idx,
+            "total": len(chapters),
+            "title": c["title"],
+            "html": c["html"],
+            # 兼容旧接口与自检：文内全部标题锚点
             "anchors": self.toc(mode),
         }
 
@@ -180,15 +221,22 @@ class MdBook:
         kw = keyword.strip()
         if not kw:
             return []
-        body = tp.convert_text(self.text, mode)
-        pos = body.find(kw)
-        if pos < 0:
-            return []
-        excerpt = re.sub(r"\s+", " ", body[max(0, pos - 30):pos + len(kw) + 40])
-        return [{"chapter": 0, "title": self.meta()["title"], "excerpt": excerpt}]
+        hits = []
+        for i, c in enumerate(self._chapters_for(mode)):
+            soup = BeautifulSoup(c["html"], "html.parser")
+            body = tp.convert_text(soup.get_text(" "), mode)
+            pos = body.find(kw)
+            if pos < 0:
+                continue
+            excerpt = re.sub(r"\s+", " ", body[max(0, pos - 30):pos + len(kw) + 40])
+            hits.append({"chapter": i, "title": c["title"], "excerpt": excerpt})
+            if len(hits) >= 100:
+                break
+        return hits
 
     def close(self):
         self._html.clear()
+        self._chapters.clear()
 
 
 # ------------------------------------------------------------------ EPUB

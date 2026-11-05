@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -88,6 +89,59 @@ class Library:
         self.registry.drop(bid)
         self.private.pop(bid, None)
         return True
+
+    def set_private(self, bid: str, enabled: bool) -> dict | None:
+        """在阅读界面里随时切换无痕模式，保持同一个书籍 id，不中断当前阅读。
+
+        开启：从书架移除，抹掉磁盘上的进度/书签/封面/EPUB 解析缓存，只留内存中的临时句柄。
+        关闭：把临时句柄放回书架，恢复正常的进度与书签保存。
+        """
+        if enabled:
+            meta = self.data["books"].get(bid)
+            if not meta:
+                return None
+            self.registry.drop(bid)
+            self._purge_cache(bid, meta.get("kind"))
+            clean = dict(meta)
+            clean["private"] = True
+            clean["progress"] = _fresh_progress()
+            clean["bookmarks"] = []
+            clean["last_read"] = 0.0
+            clean["has_cover"] = False
+            clean["cover_type"] = ""
+            self.private[bid] = clean
+            del self.data["books"][bid]
+            if bid in self.data["order"]:
+                self.data["order"].remove(bid)
+            self.save()
+            return clean
+
+        meta = self.private.get(bid)
+        if not meta:
+            return None
+        # private 句柄关闭时会清掉自己的临时解析目录
+        self.registry.drop(bid)
+        clean = dict(meta)
+        clean["private"] = False
+        clean["progress"] = _fresh_progress()
+        clean["bookmarks"] = []
+        self.private.pop(bid, None)
+        self.data["books"][bid] = clean
+        self.data["order"].insert(0, bid)
+        self.save()
+        return clean
+
+    def _purge_cache(self, bid: str, kind: str | None):
+        covers = data_dir() / "cache" / "covers"
+        for ext in (".bin", ".png"):
+            f = covers / f"{bid}{ext}"
+            if f.exists():
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+        if kind == "epub":
+            shutil.rmtree(data_dir() / "cache" / f"epub_{bid}", ignore_errors=True)
 
     def _scan(self, path: str, *, bid: str | None = None, private: bool = False, make_cover: bool = True) -> dict:
         p = Path(path)

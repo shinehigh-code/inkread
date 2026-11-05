@@ -6,8 +6,13 @@ const { chromium } = require('playwright');
   const lib = await (await fetch(base + '/api/library')).json();
   const novel = lib.books.find((b) => b.title.includes('全本'));
   const comic = lib.books.find((b) => b.fmt === 'cbz');
+  const md = lib.books.find((b) => b.fmt === 'md');
 
-  const browser = await chromium.launch({ channel: 'msedge', headless: false, args: ['--no-proxy-server'] });
+  const browser = await chromium.launch({
+    channel: 'msedge',
+    headless: process.env.INKREAD_HEADLESS === '1',
+    args: ['--no-proxy-server'],
+  });
   const page = await browser.newPage({ viewport: { width: 1160, height: 740 } });
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
@@ -248,6 +253,62 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(700);
   const afterPage = await page.textContent('#pglabel');
   ok('拖动进度条能改变页码', beforePage !== afterPage, `${beforePage} -> ${afterPage}`);
+
+  // ---------- 9. 底部进度条 = 全书进度：既能跨章，章节按钮也要真的能切章
+  await page.goto(`${base}/#/read/${novel.id}`);
+  await page.reload(); // 同 URL 只改 hash 不会重载，强制刷新才能拿到干净的阅读器实例
+  await page.waitForSelector('#chindex');
+  await page.waitForTimeout(800);
+  const nav0 = await page.evaluate(() => ({
+    ch: document.getElementById('chindex').textContent,
+    nextDisabled: document.querySelector('[data-act="next-ch"]').disabled,
+  }));
+  ok('多章书下一章按钮可用', nav0.nextDisabled === false, JSON.stringify(nav0));
+  await page.click('[data-act="next-ch"]');
+  await page.waitForTimeout(900);
+  const nav1 = await page.textContent('#chindex');
+  ok('下一章按钮真的切章', nav1 !== nav0.ch, `${nav0.ch} -> ${nav1}`);
+
+  await page.evaluate(() => {
+    const s = document.getElementById('pgsld');
+    s.value = '850';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForTimeout(1000);
+  const nav2 = await page.textContent('#chindex');
+  ok('拖动进度条可跨章', nav2 !== nav1, `${nav1} -> ${nav2}`);
+
+  // ---------- 10. 无痕开关在阅读界面内，切换不中断阅读、书架即时同步
+  if (md) {
+    await page.goto(`${base}/#/read/${md.id}`);
+    await page.reload();
+    await page.waitForSelector('#privbtn');
+    await page.waitForTimeout(800);
+    const hashBefore = await page.evaluate(() => location.hash);
+    const fsCount = await page.evaluate(() => document.querySelectorAll('[data-act="fullscreen"]').length);
+    ok('标题栏与阅读器共用全屏入口', fsCount >= 2, String(fsCount));
+    const mdCh0 = await page.textContent('#chindex');
+    await page.click('#privbtn');
+    await page.waitForTimeout(700);
+    const pv = await page.evaluate(() => ({
+      hash: location.hash,
+      on: document.querySelector('#privbtn').classList.contains('on'),
+      badge: !document.getElementById('privbadge').hidden,
+      bookmarkHidden: document.getElementById('bmbtn').hidden,
+      stillReading: !!document.querySelector('.flow p'),
+      ch: document.getElementById('chindex').textContent,
+    }));
+    ok('无痕开关即时生效且不中断阅读',
+      pv.on && pv.badge && pv.bookmarkHidden && pv.stillReading && pv.hash === hashBefore && pv.ch === mdCh0,
+      JSON.stringify(pv));
+    const shelf1 = await (await fetch(base + '/api/library')).json();
+    ok('无痕开启后书架移除该书', !shelf1.books.some((b) => b.id === md.id));
+    await page.click('#privbtn');
+    await page.waitForTimeout(700);
+    const shelf2 = await (await fetch(base + '/api/library')).json();
+    ok('退出无痕后书重新出现', shelf2.books.some((b) => b.id === md.id));
+  }
 
   console.log('\n页面错误:', errs.length ? errs.slice(0, 5) : '(无)');
   await browser.close();

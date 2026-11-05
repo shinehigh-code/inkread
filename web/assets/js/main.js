@@ -1,6 +1,7 @@
 // 应用外壳：标题栏 / 侧栏 / 路由 / 全局事件 / 设置页
 import { api, bridge } from './api.js';
-import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES } from './ui.js';
+import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES,
+  toggleFullscreen, syncFullscreenUI, probeFullscreen, isFullscreen } from './ui.js';
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
 import { ComicReader } from './comic.js';
@@ -21,7 +22,7 @@ function shell() {
     <div class="brand"><div class="logo">墨</div><div class="name">墨读</div><div class="tag">本地阅读器</div></div>
     <div class="win-ctl">
       <button data-act="win" data-a="minimize" title="最小化">${icon('min', 15)}</button>
-      <button data-act="win" data-a="toggle-maximize" title="最大化">${icon('max', 14)}</button>
+      <button data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 14)}</button>
       <button class="close" data-act="win" data-a="close" title="关闭">${icon('close', 15)}</button>
     </div>
   </div>
@@ -33,7 +34,7 @@ function shell() {
       </div>
       <div class="side-foot">
         <button class="btn primary block" data-act="add-files">${icon('plus', 14)}<span>添加图书</span></button>
-        <button class="btn ghost block" data-act="private-read" style="margin-top:6px" title="不加入书架，不保存阅读进度">${icon('private', 14)}<span>隐私阅读</span></button>
+        <button class="btn ghost block" data-act="private-read" style="margin-top:6px" title="直接打开一本不进书架的书；阅读中也能随时切换无痕">${icon('private', 14)}<span>无痕阅读</span></button>
         <button class="btn ghost block" data-act="add-folder" style="margin-top:6px">${icon('folder', 14)}<span>导入文件夹</span></button>
         <div class="nav-item" data-nav="settings" style="margin-top:6px">${icon('sliders', 17)}<span>设置</span></div>
       </div>
@@ -63,6 +64,7 @@ function route() {
   });
   const c = document.getElementById('navcount');
   if (c) c.textContent = state.books.length ? String(state.books.length) : '';
+  syncFullscreenUI(); // 阅读器重新挂载后，全屏按钮图标要接着之前的状态
 }
 
 async function openReader(id) {
@@ -80,6 +82,7 @@ async function openReader(id) {
   v.mount();
   document.body.classList.add('has-reader');
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
+  syncFullscreenUI(); // 阅读器是异步挂载的，这里再同步一次全屏按钮状态
 }
 
 // 后端在「窗口已开着、又用墨读打开另一个文件」时会调用它跳转（见 main.py 的 _navigate）
@@ -127,7 +130,7 @@ async function privateRead() {
   try {
     const res = await api.openPrivate([paths[0]]);
     const book = res.book;
-    toast('已进入隐私阅读：不会加入书架或保存进度', 3200);
+    toast('已进入无痕阅读：不会加入书架或保存进度', 3200);
     location.hash = `#/read/${book.id}`;
   } catch (e) {
     toast(e.message || '无法进入隐私阅读');
@@ -155,6 +158,8 @@ const WIN_ACTIONS = {
   win(el) {
     bridge('window_action', el.dataset.a).catch(() => {});
   },
+  // 标题栏、双击、F11、阅读器里的全屏按钮走同一个动作与同一份状态
+  fullscreen: () => toggleFullscreen(),
   'add-files': addFiles,
   'private-read': privateRead,
   'add-folder': addFolder,
@@ -190,17 +195,23 @@ function onInput(e) {
 }
 
 function onKey(e) {
+  // F11 在书库、设置、阅读器里都用同一个真全屏动作
+  if (e.key === 'F11') {
+    e.preventDefault();
+    toggleFullscreen();
+    return;
+  }
   const v = state.currentView;
   if (v && v.onKey) v.onKey(e);
 }
 
-/** 双击标题栏/阅读器工具栏：切换最大化与还原（跟普通窗口一致） */
+/** 双击标题栏/阅读器工具栏：直接切换真全屏（不再是只铺满工作区的窗口最大化） */
 function onDblClick(e) {
   const bar = e.target.closest('.titlebar, .r-bar');
   const topEdge = e.target.classList && e.target.classList.contains('rz-n'); // 顶部边缘热区也允许双击
   if (!bar && !topEdge) return;
   if (e.target.closest('button, input, select, textarea, label')) return;
-  bridge('window_action', 'toggle-maximize').catch(() => {});
+  toggleFullscreen();
 }
 
 /** 无边框窗口没有系统边框，这里铺一层不可见的边缘热区，支持拖拽缩放窗口 */
@@ -215,7 +226,7 @@ function initWindowResize() {
   let st = null;
   layer.addEventListener('mousedown', (e) => {
     const dir = e.target.dataset && e.target.dataset.rz;
-    if (!dir) return;
+    if (!dir || isFullscreen()) return; // 真全屏时不响应边缘缩放，避免把全屏窗口拖乱
     e.preventDefault();
     e.stopPropagation();
     bridge('window_bounds')
@@ -326,7 +337,7 @@ class SettingsView {
         <div class="set-card">
           <h3>${icon('sliders', 16)}关于</h3>
           <div class="about-line">
-            <b>墨读 InkRead</b> 1.1.0 · 本地电子书与漫画阅读器<br>
+            <b>墨读 InkRead</b> 1.2.0 · 本地电子书与漫画阅读器<br>
             支持格式：TXT / Markdown / EPUB / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
             阅读数据保存在本机，软件不发起任何网络请求，不收集任何信息。
           </div>
@@ -406,6 +417,7 @@ async function boot() {
   document.addEventListener('input', onInput);
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', route);
+  window.addEventListener('resize', probeFullscreen);
   initWindowResize();
   // 预热语音引擎：system voices 要调用一次 getVoices 才会初始化，
   // 在书库阶段就预热，用户第一次打开阅读器时语音列表已经就绪。

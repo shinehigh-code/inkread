@@ -1,6 +1,7 @@
 // 文本阅读器：TXT / MD / EPUB
 import { api, bridge } from './api.js';
-import { icon, esc, toast, debounce, patchSettings, FONT_NAMES, CONVERT_NAMES } from './ui.js';
+import { icon, esc, toast, debounce, patchSettings, FONT_NAMES, CONVERT_NAMES,
+  syncPrivateUI, togglePrivateMode } from './ui.js';
 import { Speaker, ttsSupported, listVoices, onVoicesReady } from './tts.js';
 
 const THEMES = ['paper', 'ink', 'sepia', 'moss', 'night'];
@@ -50,6 +51,8 @@ export class TextReader {
     this.ch = Math.min(this.progress.chapter || 0, Math.max(0, this.toc.length - 1));
     this.curPage = this.progress.page || 0;
     this.scrollRatio = this.progress.scroll || 0;
+    // 单页章节没有「当前页 / 总页」可算，用滑块拖出的比例表达章内位置
+    this.seekRatio = 0;
     this.total = Math.max(1, this.toc.length);
     this.pages = 1;
     this.step = 0;
@@ -73,15 +76,16 @@ export class TextReader {
     <div class="r-bar">
       <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
       <div class="r-title" id="rtitle"></div>
-      ${this.meta.private ? '<span class="private-badge" title="本次阅读不加入书架，也不保存进度">隐私阅读</span>' : ''}
+      <span class="private-badge" id="privbadge" ${this.meta.private ? '' : 'hidden'} title="无痕阅读：不加入书架，也不保存进度与书签">无痕</span>
       <button class="icon-btn" data-act="toc" title="目录">${icon('toc', 17)}</button>
       <select class="sel" id="cvt" style="height:28px;font-size:12px;width:84px" title="繁简转换">
         ${Object.entries(CONVERT_NAMES).map(([k, v]) => `<option value="${k}" ${this.s.convert === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
       <button class="icon-btn" data-act="search" title="搜索 (Ctrl+F)">${icon('search', 17)}</button>
-      ${this.meta.private ? '' : `<button class="icon-btn" data-act="bookmark" title="添加书签">${icon('bookmark', 17)}</button>`}
+      <button class="icon-btn" data-act="bookmark" id="bmbtn" title="添加书签" ${this.meta.private ? 'hidden' : ''}>${icon('bookmark', 17)}</button>
       <button class="icon-btn" data-act="tts" title="语音朗读">${icon('speaker', 17)}</button>
       <button class="icon-btn" data-act="font" title="阅读设置">${icon('type', 17)}</button>
+      <button class="icon-btn ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privbtn" title="切换无痕阅读">${icon('private', 16)}</button>
       <button class="icon-btn" data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 16)}</button>
     </div>
 
@@ -122,7 +126,7 @@ export class TextReader {
         <span class="ch-name" id="chname"></span>
       </button>
       <div class="chapter-progress">
-        <input type="range" id="pgsld" min="0" max="1000" value="0" title="拖动调整当前章内的阅读位置" aria-label="当前章阅读位置">
+        <input type="range" id="pgsld" min="0" max="1000" value="0" title="全书进度：拖动可跨章，也可在当前章内微调" aria-label="全书阅读进度">
       </div>
       <div class="page-label" id="pglabel"></div>
       <button class="chapter-nav" data-act="next-ch" title="快速跳到下一章"><span>下一章</span>${icon('chev-r', 15)}</button>
@@ -202,6 +206,7 @@ export class TextReader {
     this.speaker = new Speaker(this);
     this.fillVoices();
     this.bindWheel();
+    syncPrivateUI(this);
 
     this.loadChapter(this.ch, this.curPage, this.scrollRatio);
   }
@@ -344,10 +349,10 @@ export class TextReader {
 
   // ---------------------------------------------------------------- 章节加载与分页
 
-  async loadChapter(idx, page = 0, scrollRatio = 0) {
+  async loadChapter(idx, page = 0, scrollRatio = 0, withinRatio = null) {
     if (this.loading) {
       // 正在加载：延后重试，不丢操作
-      setTimeout(() => this.loadChapter(idx, page, scrollRatio), 150);
+      setTimeout(() => this.loadChapter(idx, page, scrollRatio, withinRatio), 150);
       return;
     }
     if (this.speaker && this.speaker.active && !this._keepSpeaking) this.speaker.stop('chapter-change');
@@ -355,27 +360,39 @@ export class TextReader {
     this.$('#loading').style.display = 'grid';
     try {
       const data = await api.chapter(this.meta.id, idx, this.s.convert);
+      // 目录长度与章节总数必须严格对齐：旧版 Markdown 的 toc 列出全部标题、
+      // chapter 却固定 total=1，导致目录点击报错、底部章节按钮一直禁用。
+      const total = Math.max(1, Number(data.total) || this.toc.length);
+      if (total !== this.total || this.toc.length !== total) {
+        this.total = total;
+        while (this.toc.length < total) {
+          this.toc.push({ title: `第 ${this.toc.length + 1} 节`, index: this.toc.length });
+        }
+        if (this.toc.length > total) this.toc.length = total;
+      }
       this.ch = idx;
-      this.total = data.total;
+      this.seekRatio = withinRatio == null ? 0 : Math.min(1, Math.max(0, withinRatio));
       this.chTitle = data.title;
-      // Markdown 单篇自带标题，不再重复加章节头
-      const skipHead = this.meta.kind === 'md' && data.total === 1;
+      // Markdown 正文自带标题（含锚点 id），不再重复渲染章头
+      const skipHead = this.meta.kind === 'md';
       this.$flow.innerHTML =
         (skipHead ? '' : `<div class="ch-head"><div class="ch-title">${esc(data.title)}</div><div class="ch-rule"></div></div>`) +
         data.html;
       this.renderMath();
+      const ratio = withinRatio == null ? scrollRatio : withinRatio;
       if (this.s.mode === 'scroll') {
         this.$stage.classList.add('scroll');
         requestAnimationFrame(() => {
           const max = this.$pv.scrollHeight - this.$pv.clientHeight;
-          this.$pv.scrollTop = scrollRatio * max;
+          this.$pv.scrollTop = ratio * max;
           this.updateChrome();
           this._save();
         });
       } else {
         this.$stage.classList.remove('scroll');
         this.relayout();
-        this.goPage(page, true);
+        const target = withinRatio == null ? page : Math.round(withinRatio * Math.max(0, this.pages - 1));
+        this.goPage(target, true);
       }
       this.renderToc();
       this.updateChrome();
@@ -459,7 +476,8 @@ export class TextReader {
     if (this.s.mode === 'scroll') {
       return this.$pv.scrollTop / Math.max(1, this.$pv.scrollHeight - this.$pv.clientHeight);
     }
-    return this.pages > 1 ? this.curPage / (this.pages - 1) : 1;
+    // 只有一页时用滑块拖出的比例，避免刚打开就显示该章已读完（全书百分比虚高）
+    return this.pages > 1 ? this.curPage / (this.pages - 1) : this.seekRatio;
   }
 
   pct() {
@@ -470,6 +488,7 @@ export class TextReader {
 
   seekWithin(value, save = false) {
     const within = Math.min(1, Math.max(0, Number(value) / 1000));
+    this.seekRatio = within;
     if (this.s.mode === 'scroll') {
       const max = Math.max(0, this.$pv.scrollHeight - this.$pv.clientHeight);
       this.$pv.scrollTop = within * max;
@@ -478,6 +497,36 @@ export class TextReader {
       this.goPage(Math.round(within * Math.max(0, this.pages - 1)), !save);
     }
     if (save) this._save();
+  }
+
+  /** 把滑块值（0..1000）换算成「第几章 + 章内比例」 */
+  bookPosition(value) {
+    const v = Math.min(1, Math.max(0, Number(value) / 1000));
+    const pos = v * this.total;
+    const ch = Math.min(this.total - 1, Math.floor(pos));
+    const within = Math.min(1, Math.max(0, pos - ch));
+    return { v, ch, within };
+  }
+
+  /** 松手提交：跨章就加载目标章并按比例定位，同章直接微调页/滚动位置 */
+  seekBook(value) {
+    const { ch, within } = this.bookPosition(value);
+    if (ch !== this.ch) {
+      this.loadChapter(ch, 0, 0, within);
+      return;
+    }
+    this.seekWithin(String(Math.round(within * 1000)), true);
+  }
+
+  /** 拖动过程中：同章实时跟随，跨章只显示目标，避免每帧都触发章节加载 */
+  previewBook(value) {
+    const { v, ch, within } = this.bookPosition(value);
+    if (ch === this.ch) {
+      this.seekWithin(String(Math.round(within * 1000)), false);
+      return;
+    }
+    const pl = this.$('#pglabel');
+    if (pl) pl.textContent = `跳至 ${ch + 1} / ${this.total} 章 · 全书 ${Math.round(v * 100)}%`;
   }
 
   updateChrome() {
@@ -493,7 +542,8 @@ export class TextReader {
       ? `本章 ${Math.round(this.withinPct() * 100)}% · 全书 ${bookPct}%`
       : `${this.curPage + 1} / ${this.pages} 页 · 全书 ${bookPct}%`;
     const sl = this.$('#pgsld');
-    if (sl && document.activeElement !== sl) sl.value = String(Math.round(this.withinPct() * 1000));
+    // 滑块代表全书进度（不是章内进度），这样单章书拖到底是停在末尾而不是跳回开头
+    if (sl && document.activeElement !== sl) sl.value = String(Math.round(this.pct() * 1000));
     const prev = this.$('[data-act="prev-ch"]');
     const next = this.$('[data-act="next-ch"]');
     if (prev) prev.disabled = this.ch <= 0;
@@ -865,7 +915,7 @@ export class TextReader {
       case 'tts-next': this.speaker.next(); break;
       case 'tts-stop': this.speaker.stop(); break;
       case 'font': this.togglePop(); break;
-      case 'fullscreen': bridge('window_action', 'fullscreen').catch(() => {}); break;
+      case 'private-toggle': togglePrivateMode(this); break;
       case 'prev': this.prevPage(); break;
       case 'next': this.nextPage(); break;
       case 'chrome':
@@ -881,8 +931,8 @@ export class TextReader {
         this.el.classList.add('immersive');
         clearTimeout(this._imt);
         break;
-      case 'prev-ch': this.loadChapter(Math.max(0, this.ch - 1), 0); break;
-      case 'next-ch': this.loadChapter(Math.min(this.total - 1, this.ch + 1), 0); break;
+      case 'prev-ch': if (this.ch > 0) this.loadChapter(this.ch - 1, 0); break;
+      case 'next-ch': if (this.ch < this.total - 1) this.loadChapter(this.ch + 1, 0); break;
       case 'close-toc':
       case 'close-rd': this.closeDrawers(); break;
       case 'toc-item':
@@ -953,13 +1003,13 @@ export class TextReader {
       this.saveTts({ voice: el.value });
       if (this.speaker && this.speaker.active) this.speaker.play(this.speaker.idx);
     } else if (el.id === 'pgsld') {
-      this.seekWithin(el.value, true);
+      this.seekBook(el.value);
     }
   }
 
   onInput(el) {
     if (el.id === 'pgsld') {
-      this.seekWithin(el.value, false);
+      this.previewBook(el.value);
       return;
     }
     const ttsMap = {
@@ -1015,10 +1065,6 @@ export class TextReader {
       case 'Home': e.preventDefault(); this.loadChapter(0, 0); break;
       case 'End': e.preventDefault(); this.loadChapter(this.total - 1, 99999); break;
       case 'Escape': location.hash = '#/library'; break;
-      case 'F11':
-        e.preventDefault();
-        bridge('window_action', 'fullscreen').catch(() => {});
-        break;
       case '+':
       case '=':
         patchSettings({ size: Math.min(30, this.s.size + 1) });

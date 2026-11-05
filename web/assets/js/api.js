@@ -26,6 +26,7 @@ export const api = {
   removeBook: (id) => request('/api/library/remove', { method: 'POST', body: JSON.stringify({ id }) }),
   openPrivate: (paths) => request('/api/private/open', { method: 'POST', body: JSON.stringify({ paths }) }),
   closePrivate: (id) => request('/api/private/close', { method: 'POST', body: JSON.stringify({ id }) }),
+  setPrivate: (id, enabled) => request('/api/private/set', { method: 'POST', body: JSON.stringify({ id, enabled }) }),
 
   book: (id) => request(`/api/book/${id}`),
   chapter: (id, n, mode) => request(`/api/book/${id}/chapter/${n}?mode=${encodeURIComponent(mode || 'none')}`),

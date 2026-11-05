@@ -228,8 +228,8 @@ def main() -> int:
     if subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT,
                       capture_output=True).returncode != 0:
         subprocess.run(["git", "remote", "add", "origin", f"https://github.com/{owner}/{REPO}.git"], cwd=ROOT)
-    # 用一次性 URL 推送，避免令牌落进 .git/config
-    r = subprocess.run(["git", "push", remote, "main:main", "-f", "--quiet"], cwd=ROOT)
+    # 用一次性 URL 推送，避免令牌落进 .git/config；本地是远端的线性推进，普通推送即可
+    r = subprocess.run(["git", "push", remote, "main:main", "--quiet"], cwd=ROOT)
     if r.returncode != 0:
         print("推送失败，请检查令牌 scope 是否含 repo")
         return 1

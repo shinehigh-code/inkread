@@ -1,5 +1,5 @@
 // 图标与通用工具
-import { api } from './api.js';
+import { api, bridge } from './api.js';
 
 const P = (d, extra = '') => `<path d="${d}" ${extra}/>`;
 
@@ -149,4 +149,81 @@ export function patchSettings(patch) {
   _saveTimer = setTimeout(() => {
     api.saveSettings(patch).catch(() => {});
   }, 250);
+}
+
+// ---------------------------------------------------------------- 全屏 / 无痕
+
+let _fullscreen = false;
+
+export function isFullscreen() {
+  return _fullscreen;
+}
+
+/** 所有全屏入口（标题栏、双击、F11、阅读器按钮）共用一个状态，图标保持一致 */
+export function syncFullscreenUI() {
+  document.querySelectorAll('[data-act="fullscreen"]').forEach((b) => {
+    b.innerHTML = icon(_fullscreen ? 'fullscreen-x' : 'fullscreen', 16);
+    b.title = _fullscreen ? '退出全屏 (F11)' : '全屏 (F11)';
+    b.classList.toggle('on', _fullscreen);
+  });
+}
+
+export function toggleFullscreen() {
+  return bridge('window_action', 'fullscreen').then(() => {
+    _fullscreen = !_fullscreen;
+    syncFullscreenUI();
+    return _fullscreen;
+  }).catch(() => {
+    toast('无法切换全屏');
+  });
+}
+
+/** 系统或 Esc 退出全屏时，按钮状态自愈（窗口明显小于屏幕就认为已还原） */
+export function probeFullscreen() {
+  if (!_fullscreen) return;
+  const sw = window.screen?.width || 0;
+  const sh = window.screen?.height || 0;
+  if (sw && sh && (window.outerWidth < sw - 60 || window.outerHeight < sh - 60)) {
+    _fullscreen = false;
+    syncFullscreenUI();
+  }
+}
+
+/** 同步无痕开关在顶栏的视觉状态（徽标、书签按钮、按钮高亮） */
+export function syncPrivateUI(view) {
+  const on = !!view.meta.private;
+  const badge = view.$('#privbadge');
+  if (badge) badge.hidden = !on;
+  const bm = view.$('#bmbtn');
+  if (bm) bm.hidden = on;
+  const btn = view.$('#privbtn');
+  if (btn) {
+    btn.classList.toggle('on', on);
+    btn.title = on ? '退出无痕阅读（重新加入书架）' : '开启无痕阅读（不进书架、不留进度）';
+  }
+  if (view.el) view.el.classList.toggle('is-private', on);
+}
+
+/** 在阅读界面里直接切换，后端保持同一书籍 id，页面不重载、不丢当前位置 */
+export async function togglePrivateMode(view) {
+  const next = !view.meta.private;
+  try {
+    const res = await api.setPrivate(view.meta.id, next);
+    view.meta.private = !!res.private;
+    syncPrivateUI(view);
+    toast(next
+      ? '已开启无痕：本书从书架移除，不再记录进度与书签'
+      : '已退出无痕：本书重新加入书架', 3000);
+    // 书架数据立即同步，返回书架时不会看到已移除的书
+    try {
+      const d = await api.library();
+      if (view.app && view.app.state) view.app.state.books = d.books;
+      const c = document.getElementById('navcount');
+      if (c) c.textContent = d.books.length ? String(d.books.length) : '';
+    } catch { /* 书架刷新失败不影响本次切换 */ }
+    return view.meta.private;
+  } catch (e) {
+    toast(e.message || '切换无痕阅读失败');
+    return null;
+  }
 }

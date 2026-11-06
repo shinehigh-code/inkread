@@ -9,7 +9,6 @@ export const ICONS = {
   folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   close: P('M6 6l12 12M18 6L6 18'),
-  min: P('M5 12h14'),
   book: '<path d="M12 6.5C10.6 4.8 8.2 4 5.5 4.3v13.4c2.7-.3 5.1.5 6.5 2.1 1.4-1.6 3.8-2.4 6.5-2.1V4.3c-2.7-.3-5.1.5-6.5 2.2z"/><path d="M12 6.5v13.3"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
@@ -21,8 +20,6 @@ export const ICONS = {
   'bookmark-f': '<path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-4-6 4v-14a1 1 0 0 1 1-1z" fill="currentColor"/>',
   type: '<text x="12" y="16.5" text-anchor="middle" font-size="13" font-family="Georgia, serif" fill="currentColor" stroke="none">Aa</text>',
   convert: '<text x="12" y="16.5" text-anchor="middle" font-size="13" font-family="Songti SC, SimSun, serif" fill="currentColor" stroke="none">繁</text>',
-  fullscreen: '<path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5"/>',
-  'fullscreen-x': '<path d="M4 9h5V4M20 9V4h-5M20 15v5h-5M4 15v5h5"/>',
   'chev-l': '<path d="M15 5l-7 7 7 7"/>',
   'chev-r': '<path d="M9 5l7 7-7 7"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -157,14 +154,9 @@ export function isFullscreen() {
   return _fullscreen;
 }
 
-/** 所有全屏入口（标题栏、双击、F11、阅读器按钮）共用一个状态，图标保持一致 */
+/** 全屏状态由 F11 与双击阅读器顶栏共用；界面已无全屏按钮，这里只保留状态标记 */
 export function syncFullscreenUI() {
-  document.querySelectorAll('[data-act="fullscreen"]').forEach((b) => {
-    b.innerHTML = icon(_fullscreen ? 'fullscreen-x' : 'fullscreen', 14);
-    b.title = _fullscreen ? '退出全屏 (F11)' : '全屏 (F11)';
-    b.classList.toggle('on', _fullscreen);
-    b.setAttribute('aria-pressed', String(_fullscreen));
-  });
+  document.documentElement.classList.toggle('is-fullscreen', _fullscreen);
 }
 
 export function toggleFullscreen() {

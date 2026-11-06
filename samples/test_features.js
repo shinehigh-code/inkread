@@ -234,11 +234,11 @@ const { chromium } = require('playwright');
       topDraggable: !!document.querySelector('.r-bar:not(.btm)')?.matches(sel),
       bottomDraggable: btm ? btm.matches(sel) : null,
       sliderInRegion: slider ? regions.some((r) => r.contains(slider)) : null,
-      titlebarDraggable: !!document.querySelector('.titlebar')?.matches(sel),
+      titlebarGone: !document.querySelector('.titlebar'),
     };
   }, dragSel);
   ok('拖动区域选择器已下发', !!dragSel, JSON.stringify(drag));
-  ok('标题栏可拖动', drag.titlebarDraggable === true, JSON.stringify(drag));
+  ok('自绘标题栏整行已移除', drag.titlebarGone === true, JSON.stringify(drag));
   ok('阅读器顶部栏可拖动', drag.topDraggable === true, JSON.stringify(drag));
   ok('阅读器底部栏不可拖动', drag.bottomDraggable === false, JSON.stringify(drag));
   ok('进度条不在拖动区域内', drag.sliderInRegion === false, JSON.stringify(drag));
@@ -286,8 +286,14 @@ const { chromium } = require('playwright');
     await page.waitForSelector('#privtoggle');
     await page.waitForTimeout(800);
     const hashBefore = await page.evaluate(() => location.hash);
-    const fsCount = await page.evaluate(() => document.querySelectorAll('[data-act="fullscreen"]').length);
-    ok('全屏入口唯一（只在标题栏）', fsCount === 1, String(fsCount));
+    const winBtns = await page.evaluate(() => ({
+      fullscreen: document.querySelectorAll('[data-act="fullscreen"]').length,
+      ctl: document.querySelectorAll('.win-ctl, [data-act="win"]').length,
+      titlebarGone: !document.querySelector('.titlebar'),
+    }));
+    ok('窗口按钮不重复，统一交给系统标题栏',
+      winBtns.fullscreen === 0 && winBtns.ctl === 0 && winBtns.titlebarGone,
+      JSON.stringify(winBtns));
     const mdCh0 = await page.textContent('#chindex');
     await page.click('#privtoggle');
     await page.waitForTimeout(700);

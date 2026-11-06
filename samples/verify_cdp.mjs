@@ -223,6 +223,7 @@ try {
     const hashBefore = location.hash;
     const chBefore = document.getElementById('chindex').textContent.trim();
     const fsCount = document.querySelectorAll('[data-act="fullscreen"]').length;
+    const winCtlCount = document.querySelectorAll('.win-ctl, [data-act="win"]').length;
     document.getElementById('privtoggle').click();
     await new Promise(r => setTimeout(r, 900));
     const on = {
@@ -238,12 +239,13 @@ try {
     document.getElementById('privtoggle').click();
     await new Promise(r => setTimeout(r, 900));
     const shelfOff = await (await fetch('/api/library')).json();
-    return { hashBefore, chBefore, fsCount, on,
+    return { hashBefore, chBefore, fsCount, winCtlCount, on,
       removed: !shelfOn.books.some(b => b.id === '${md.id}'),
       restored: shelfOff.books.some(b => b.id === '${md.id}'),
       btnOff: !document.querySelector('#privtoggle').classList.contains('on') };
   })()`);
-  ok('全屏入口唯一（只在标题栏）', t3.fsCount === 1, String(t3.fsCount));
+  ok('网页内不再重复提供窗口按钮', t3.fsCount === 0 && t3.winCtlCount === 0,
+    `fullscreen=${t3.fsCount}, win-ctl=${t3.winCtlCount}`);
   ok('无痕开关即时生效',
     t3.on.btnOn && t3.on.label === '无痕中' && t3.on.bookmarkHidden && t3.on.bookmarkRowHidden,
     JSON.stringify(t3.on));
@@ -252,7 +254,7 @@ try {
   ok('无痕开启后书架移除', t3.removed);
   ok('退出无痕后书重新出现', t3.restored && t3.btnOff);
 
-  // 3b. 按钮分层：窗口操作只在标题栏，阅读偏好收进设置面板
+  // 3b. 按钮分层：窗口操作交给系统标题栏，阅读偏好收进设置面板
   const t3b = await evalJs(cdp, sid, `({
     topCvt: !!document.querySelector('.r-bar:not(.btm) #cvt'),
     topBookmark: !!document.querySelector('.r-bar:not(.btm) #bmbtn'),
@@ -260,12 +262,45 @@ try {
     popBookmark: !!document.querySelector('#pop #bmbtn'),
     groups: document.querySelectorAll('.r-bar:not(.btm) .r-group').length,
     fsInReader: document.querySelectorAll('.r-bar [data-act="fullscreen"]').length,
-    fsInTitlebar: document.querySelectorAll('.titlebar [data-act="fullscreen"]').length,
+    titlebarGone: !document.querySelector('.titlebar'),
+    windowBtns: document.querySelectorAll('#app [data-act="win"], #app [data-act="fullscreen"], #app .win-ctl').length,
+    shellTop: !!document.querySelector('#app > .shell'),
+    readerTop: getComputedStyle(document.querySelector('.reader')).top,
+    shellHidden: getComputedStyle(document.querySelector('#app > .shell')).display === 'none',
   })`);
   ok('繁简与书签收进阅读设置',
     !t3b.topCvt && !t3b.topBookmark && t3b.popCvt && t3b.popBookmark, JSON.stringify(t3b));
   ok('顶栏三段式分组', t3b.groups === 2, String(t3b.groups));
-  ok('全屏按钮只在标题栏', t3b.fsInReader === 0 && t3b.fsInTitlebar === 1, JSON.stringify(t3b));
+  ok('自绘标题栏整行移除，页面不再有窗口按钮',
+    t3b.titlebarGone && t3b.windowBtns === 0 && t3b.fsInReader === 0 && t3b.shellTop,
+    JSON.stringify(t3b));
+  // 回归：删除品牌栏后阅读器必须从 0 铺满，否则书库顶栏会从上方露出来
+  ok('阅读器铺满窗口，书库外壳不再露出',
+    t3b.readerTop === '0px' && t3b.shellHidden,
+    JSON.stringify({ top: t3b.readerTop, hidden: t3b.shellHidden }));
+
+  // 3c. 回归：阅读 → 返回书库 → 再进阅读（同一页面内切换，不重载），不得叠出两层栏
+  const t3c = await evalJs(cdp, sid, `(async () => {
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    location.hash = '#/library';
+    await wait(700);
+    const back = {
+      readerGone: !document.querySelector('.reader'),
+      shellShown: getComputedStyle(document.querySelector('#app > .shell')).display !== 'none',
+    };
+    location.hash = '#/read/${md.id}';
+    await wait(1100);
+    const r = document.querySelector('.reader');
+    const shell = document.querySelector('#app > .shell');
+    return { back,
+      readers: document.querySelectorAll('.reader').length,
+      top: r ? getComputedStyle(r).top : null,
+      shellHidden: shell ? getComputedStyle(shell).display === 'none' : false };
+  })()`);
+  ok('返回书库后外壳恢复、旧阅读器已销毁',
+    t3c.back.readerGone && t3c.back.shellShown, JSON.stringify(t3c.back));
+  ok('再次进入阅读器不叠加两层栏',
+    t3c.readers === 1 && t3c.top === '0px' && t3c.shellHidden, JSON.stringify(t3c));
 
   // 4. 进度条到底不回开头
   if (single) {

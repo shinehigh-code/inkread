@@ -102,32 +102,10 @@ kbd {
 .ic { display: inline-flex; vertical-align: middle; }
 .ic svg { display: block; }
 
-/* ============================================================ 标题栏 / 窗口 */
-/* 拖动区域由 pywebview 的 DRAG_REGION_SELECTOR（.titlebar / .r-bar）接管，
-   这里不再使用 CSS app-region，避免与它重复处理导致拖拽双重位移。 */
-.titlebar {
-  height: 42px; flex: none; display: flex; align-items: center;
-  background: var(--surface); border-bottom: 1px solid var(--line);
-  padding-left: 12px;
-}
-.brand { display: flex; align-items: center; gap: 9px; }
-.brand .logo {
-  width: 22px; height: 22px; border-radius: 6px; background: var(--accent);
-  color: #F4F1E8; display: grid; place-items: center;
-  font-family: "Songti SC", "SimSun", serif; font-size: 13px; font-weight: 700;
-}
-.brand .name { font-size: 13.5px; font-weight: 650; letter-spacing: .5px; }
-.brand .tag { font-size: 11.5px; color: var(--text-3); margin-left: 2px; }
-.win-ctl { margin-left: auto; display: flex; height: 100%; }
-.win-ctl button {
-  width: 46px; height: 100%; border: 0; background: transparent; color: var(--text-2);
-  display: grid; place-items: center; cursor: pointer; transition: background var(--t-fast);
-}
-.win-ctl button:hover { background: var(--surface-3); color: var(--text); }
-.win-ctl button.on { color: var(--accent); background: var(--accent-soft); }
-.win-ctl button.close:hover { background: #C42B1C; color: #fff; }
-
 /* ============================================================ 布局骨架 */
+/* 窗口只保留系统标题栏：最小化 / 最大化 / 关闭都交给它，页面不再有自绘标题栏。
+   阅读器顶栏由 pywebview 的 DRAG_REGION_SELECTOR（.r-bar:not(.btm)）接管拖动，
+   不使用 CSS app-region，避免重复处理导致拖拽双重位移。 */
 .shell { flex: 1; display: flex; min-height: 0; }
 .sidebar {
   width: 212px; flex: none; background: var(--surface); border-right: 1px solid var(--line);
@@ -283,7 +261,10 @@ kbd {
 .empty .es { font-size: 12.5px; max-width: 340px; line-height: 1.8; }
 
 /* ============================================================ 阅读器 */
-.reader { position: fixed; top: 42px; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; background: var(--read-bg); }
+/* 阅读器从窗口客户区顶端铺满（系统标题栏在客户区之外），不再为已删除的品牌栏留 42px */
+.reader { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; background: var(--read-bg); }
+/* 阅读时收起书库外壳，避免顶栏/侧栏从阅读器上方露出来 */
+body.has-reader .shell { display: none; }
 .r-bar {
   flex: none; height: 46px; display: flex; align-items: center; gap: 3px;
   padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line);
@@ -654,6 +635,6 @@ body.resizing * { cursor: inherit; }
 
 @media (max-width: 900px) {
   .sidebar { width: 64px; }
-  .sidebar .nav-item span:not(.ic), .sidebar .brand .name, .sidebar .brand .tag, .side-foot .btn span { display: none; }
+  .sidebar .nav-item span:not(.ic), .side-foot .btn span { display: none; }
   .sidebar .nav-item { justify-content: center; }
 }

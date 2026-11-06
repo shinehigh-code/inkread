@@ -177,6 +177,9 @@ def main():
     webview.settings["DRAG_REGION_SELECTOR"] = config.DRAG_REGION
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = False
 
+    # 窗口控制（最小化 / 最大化 / 关闭）交给 Windows 原生标题栏，网页里不再画第二套按钮。
+    # 之前 frameless=True 时，全屏还原会把 FormBorderStyle 恢复成带系统标题栏的样式，
+    # 出现「系统标题栏 + 自绘标题栏」双层栏；正式使用系统边框后行为一致且可预期。
     api = JsApi()
 
     # 安全护栏：pywebview 会递归展开 js_api 的所有公开非函数属性
@@ -189,7 +192,7 @@ def main():
         f"{config.APP_NAME} · 本地阅读器",
         start_url,
         js_api=api,
-        frameless=True,
+        frameless=False,
         easy_drag=False,
         width=int(win_cfg.get("w", 1180)),
         height=int(win_cfg.get("h", 780)),

@@ -1,7 +1,7 @@
-// 应用外壳：标题栏 / 侧栏 / 路由 / 全局事件 / 设置页
+// 应用外壳：侧栏 / 路由 / 全局事件 / 设置页
 import { api, bridge } from './api.js';
 import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES, fmtSize,
-  toggleFullscreen, syncFullscreenUI, probeFullscreen, isFullscreen } from './ui.js';
+  toggleFullscreen, probeFullscreen, isFullscreen } from './ui.js';
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
 import { ComicReader } from './comic.js';
@@ -18,14 +18,6 @@ export const app = { state, main: null };
 
 function shell() {
   return `
-  <div class="titlebar">
-    <div class="brand"><div class="logo">墨</div><div class="name">墨读</div><div class="tag">本地阅读器</div></div>
-    <div class="win-ctl">
-      <button data-act="win" data-a="minimize" title="最小化" aria-label="最小化">${icon('min', 15)}</button>
-      <button id="win-fs" data-act="fullscreen" title="全屏 (F11)" aria-label="切换全屏">${icon('fullscreen', 14)}</button>
-      <button class="close" data-act="win" data-a="close" title="关闭" aria-label="关闭">${icon('close', 15)}</button>
-    </div>
-  </div>
   <div class="shell">
     <aside class="sidebar">
       <div class="side-scroll">
@@ -64,7 +56,6 @@ function route() {
   });
   const c = document.getElementById('navcount');
   if (c) c.textContent = state.books.length ? String(state.books.length) : '';
-  syncFullscreenUI(); // 阅读器重新挂载后，全屏按钮图标要接着之前的状态
 }
 
 async function openReader(arg) {
@@ -94,7 +85,6 @@ async function openReader(arg) {
   }
   document.body.classList.add('has-reader');
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
-  syncFullscreenUI(); // 阅读器是异步挂载的，这里再同步一次全屏按钮状态
 }
 
 // 后端在「窗口已开着、又用墨读打开另一个文件」时会调用它跳转（见 main.py 的 _navigate）
@@ -167,11 +157,8 @@ async function doAdd(paths) {
 // ---------------------------------------------------------------- 全局事件
 
 const WIN_ACTIONS = {
-  win(el) {
-    bridge('window_action', el.dataset.a).catch(() => {});
-  },
-  // 标题栏、双击、F11、阅读器里的全屏按钮走同一个动作与同一份状态
-  fullscreen: () => toggleFullscreen(),
+  // 窗口的最小化 / 最大化 / 关闭由系统标题栏负责，页面里不再重复提供按钮。
+  // 真全屏仍保留 F11 与双击阅读器顶栏两个入口，共用同一份状态。
   'add-files': addFiles,
   'private-read': privateRead,
   'add-folder': addFolder,
@@ -217,16 +204,16 @@ function onKey(e) {
   if (v && v.onKey) v.onKey(e);
 }
 
-/** 双击标题栏/阅读器工具栏：直接切换真全屏（不再是只铺满工作区的窗口最大化） */
+/** 双击阅读器顶栏 / 顶部边缘：直接切换真全屏（不再是只铺满工作区的窗口最大化） */
 function onDblClick(e) {
-  const bar = e.target.closest('.titlebar, .r-bar');
+  const bar = e.target.closest('.r-bar');
   const topEdge = e.target.classList && e.target.classList.contains('rz-n'); // 顶部边缘热区也允许双击
   if (!bar && !topEdge) return;
   if (e.target.closest('button, input, select, textarea, label')) return;
   toggleFullscreen();
 }
 
-/** 无边框窗口没有系统边框，这里铺一层不可见的边缘热区，支持拖拽缩放窗口 */
+/** 内侧边缘热区补足自定义缩放；真全屏时自动停用，避免把窗口拖乱 */
 function initWindowResize() {
   const layer = document.createElement('div');
   layer.className = 'resize-layer';

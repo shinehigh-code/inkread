@@ -150,10 +150,6 @@ export function patchSettings(patch) {
 
 let _fullscreen = false;
 
-export function isFullscreen() {
-  return _fullscreen;
-}
-
 /** 全屏状态由 F11 与双击阅读器顶栏共用；界面已无全屏按钮，这里只保留状态标记 */
 export function syncFullscreenUI() {
   document.documentElement.classList.toggle('is-fullscreen', _fullscreen);

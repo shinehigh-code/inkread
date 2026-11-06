@@ -302,6 +302,18 @@ try {
   ok('再次进入阅读器不叠加两层栏',
     t3c.readers === 1 && t3c.top === '0px' && t3c.shellHidden, JSON.stringify(t3c));
 
+  // 3d. 回归：网页内不得注册拖动区或自绘缩放热区。
+  // 有系统边框时 pywebview 的拖动坐标会错位，鼠标一动就把窗口绝对移动（瞬移）。
+  const t3d = await evalJs(cdp, sid, `(async () => {
+    const ping = await (await fetch('/api/ping')).json();
+    const sel = ping.dragRegion || '';
+    let matched = -1;
+    try { matched = document.querySelectorAll(sel).length; } catch (e) { matched = -2; }
+    return { sel, matched, resizeLayer: !!document.querySelector('.resize-layer') };
+  })()`);
+  ok('网页内无拖动区与自绘缩放热区',
+    t3d.matched === 0 && !t3d.resizeLayer, JSON.stringify(t3d));
+
   // 4. 进度条到底不回开头
   if (single) {
     await nav(`#/read/${single.id}`, single.id);

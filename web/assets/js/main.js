@@ -1,7 +1,7 @@
 // 应用外壳：侧栏 / 路由 / 全局事件 / 设置页
 import { api, bridge } from './api.js';
 import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES, fmtSize,
-  toggleFullscreen, probeFullscreen, isFullscreen } from './ui.js';
+  toggleFullscreen, probeFullscreen } from './ui.js';
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
 import { ComicReader } from './comic.js';
@@ -204,65 +204,16 @@ function onKey(e) {
   if (v && v.onKey) v.onKey(e);
 }
 
-/** 双击阅读器顶栏 / 顶部边缘：直接切换真全屏（不再是只铺满工作区的窗口最大化） */
+/** 双击阅读器顶栏：直接切换真全屏（不再是只铺满工作区的窗口最大化） */
 function onDblClick(e) {
   const bar = e.target.closest('.r-bar');
-  const topEdge = e.target.classList && e.target.classList.contains('rz-n'); // 顶部边缘热区也允许双击
-  if (!bar && !topEdge) return;
+  if (!bar) return;
   if (e.target.closest('button, input, select, textarea, label')) return;
   toggleFullscreen();
 }
 
-/** 内侧边缘热区补足自定义缩放；真全屏时自动停用，避免把窗口拖乱 */
-function initWindowResize() {
-  const layer = document.createElement('div');
-  layer.className = 'resize-layer';
-  layer.innerHTML = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
-    .map((d) => `<div class="rz rz-${d}" data-rz="${d}"></div>`)
-    .join('');
-  document.body.appendChild(layer);
-
-  let st = null;
-  layer.addEventListener('mousedown', (e) => {
-    const dir = e.target.dataset && e.target.dataset.rz;
-    if (!dir || isFullscreen()) return; // 真全屏时不响应边缘缩放，避免把全屏窗口拖乱
-    e.preventDefault();
-    e.stopPropagation();
-    bridge('window_bounds')
-      .then((b) => {
-        if (!b || !b.w) return;
-        st = { dir, sx: e.screenX, sy: e.screenY, b, k: window.devicePixelRatio || 1 };
-        document.body.classList.add('resizing');
-      })
-      .catch(() => {});
-  });
-  window.addEventListener('mousemove', (e) => {
-    if (!st) return;
-    const k = st.k;
-    const dx = (e.screenX - st.sx) * k;
-    const dy = (e.screenY - st.sy) * k;
-    const b = st.b;
-    let { x, y, w, h } = b;
-    const minW = 960 * k; // 与窗口最小尺寸（960x600 逻辑像素）保持一致
-    const minH = 600 * k;
-    if (st.dir.includes('e')) w = Math.max(minW, b.w + dx);
-    if (st.dir.includes('s')) h = Math.max(minH, b.h + dy);
-    if (st.dir.includes('w')) {
-      w = Math.max(minW, b.w - dx);
-      x = b.x + (b.w - w);
-    }
-    if (st.dir.includes('n')) {
-      h = Math.max(minH, b.h - dy);
-      y = b.y + (b.h - h);
-    }
-    bridge('window_set_bounds', Math.round(x), Math.round(y), Math.round(w), Math.round(h)).catch(() => {});
-  });
-  window.addEventListener('mouseup', () => {
-    if (!st) return;
-    st = null;
-    document.body.classList.remove('resizing');
-  });
-}
+// 窗口拖动与缩放由系统边框处理。不再铺自绘边缘热区：有系统边框时，
+// 热区会盖住阅读器顶栏最上面几像素，且与原生缩放叠加容易让窗口跳动。
 
 // ---------------------------------------------------------------- 设置页
 
@@ -466,7 +417,6 @@ async function boot() {
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', probeFullscreen);
-  initWindowResize();
   // 预热语音引擎：system voices 要调用一次 getVoices 才会初始化，
   // 在书库阶段就预热，用户第一次打开阅读器时语音列表已经就绪。
   try {

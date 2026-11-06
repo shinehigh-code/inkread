@@ -103,9 +103,8 @@ kbd {
 .ic svg { display: block; }
 
 /* ============================================================ 布局骨架 */
-/* 窗口只保留系统标题栏：最小化 / 最大化 / 关闭都交给它，页面不再有自绘标题栏。
-   阅读器顶栏由 pywebview 的 DRAG_REGION_SELECTOR（.r-bar:not(.btm)）接管拖动，
-   不使用 CSS app-region，避免重复处理导致拖拽双重位移。 */
+/* 窗口只保留系统标题栏：拖动、缩放、最小化 / 最大化 / 关闭都交给它和窗口边框，
+   页面不再有自绘标题栏、拖动区或缩放热区。 */
 .shell { flex: 1; display: flex; min-height: 0; }
 .sidebar {
   width: 212px; flex: none; background: var(--surface); border-right: 1px solid var(--line);
@@ -590,20 +589,6 @@ body.has-reader .shell { display: none; }
 .set-line .sel { width: 170px; }
 .about-line { font-size: 12.5px; color: var(--text-2); line-height: 2; }
 .about-line b { color: var(--text); }
-
-/* ============================================================ 窗口边缘缩放热区 */
-.resize-layer { position: fixed; inset: 0; z-index: 300; pointer-events: none; }
-.rz { position: absolute; pointer-events: auto; }
-.rz-n { top: 0; left: 14px; right: 14px; height: 4px; cursor: ns-resize; }
-.rz-s { bottom: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
-.rz-w { left: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
-.rz-e { right: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
-.rz-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
-.rz-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
-.rz-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
-.rz-se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
-body.resizing { user-select: none; }
-body.resizing * { cursor: inherit; }
 
 /* ============================================================ 提示 */
 .toast {

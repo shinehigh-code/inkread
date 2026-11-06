@@ -171,11 +171,12 @@ def main():
         start_diag()
     win_cfg = httpd.ctx.settings.get("window") or {}
 
-    # 只允许顶部拖动窗口：pywebview 的 easy_drag 会让整窗任意位置都能拖动，
-    # 那会连带把「选中文字」和「拖进度条」变成拖窗口。这里关掉 easy_drag（见 create_window），
-    # 并用 DRAG_REGION_SELECTOR 限定区域（见 config.DRAG_REGION，底部栏必须排除）。
+    # 窗口的拖动、缩放、最小化、最大化、关闭全部交给 Windows 原生标题栏与边框。
+    # 不再注册网页内拖动区：pywebview 的拖动脚本把 clientX 与 screenX 相减当作位移，
+    # 有系统边框时这个差值恒为客户区原点，鼠标一动就会把窗口绝对移动到那里（瞬移）。
+    # 用一个页面里不存在的选择器，让拖动区域为空。
     webview.settings["DRAG_REGION_SELECTOR"] = config.DRAG_REGION
-    webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = False
+    webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
 
     # 窗口控制（最小化 / 最大化 / 关闭）交给 Windows 原生标题栏，网页里不再画第二套按钮。
     # 之前 frameless=True 时，全屏还原会把 FormBorderStyle 恢复成带系统标题栏的样式，

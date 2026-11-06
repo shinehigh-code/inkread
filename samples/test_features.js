@@ -217,7 +217,7 @@ const { chromium } = require('playwright');
   const c1 = await page.textContent('#pglabel');
   ok('漫画滚轮翻页', c0 !== c1, `${c0} -> ${c1}`);
 
-  // ---------- 8. 窗口拖动区域：只能是顶部，进度条所在的底部栏绝不能算进去
+  // ---------- 8. 窗口由系统边框负责拖动/缩放，网页内不得注册拖动区或缩放热区
   // 选择器从 /api/ping 取，保证与 main.py 实际传给 pywebview 的是同一份
   const ping = await (await fetch(base + '/api/ping')).json();
   const dragSel = ping.dragRegion || '';
@@ -227,20 +227,17 @@ const { chromium } = require('playwright');
   const drag = await page.evaluate((sel) => {
     const regions = Array.from(document.querySelectorAll(sel));
     const slider = document.querySelector('#pgsld');
-    const btm = document.querySelector('.r-bar.btm');
     return {
       sel,
       count: regions.length,
-      topDraggable: !!document.querySelector('.r-bar:not(.btm)')?.matches(sel),
-      bottomDraggable: btm ? btm.matches(sel) : null,
       sliderInRegion: slider ? regions.some((r) => r.contains(slider)) : null,
       titlebarGone: !document.querySelector('.titlebar'),
+      resizeLayer: !!document.querySelector('.resize-layer'),
     };
   }, dragSel);
-  ok('拖动区域选择器已下发', !!dragSel, JSON.stringify(drag));
+  ok('拖动区选择器已下发且匹配不到元素', !!dragSel && drag.count === 0, JSON.stringify(drag));
   ok('自绘标题栏整行已移除', drag.titlebarGone === true, JSON.stringify(drag));
-  ok('阅读器顶部栏可拖动', drag.topDraggable === true, JSON.stringify(drag));
-  ok('阅读器底部栏不可拖动', drag.bottomDraggable === false, JSON.stringify(drag));
+  ok('不再创建自绘边缘缩放热区', drag.resizeLayer === false, JSON.stringify(drag));
   ok('进度条不在拖动区域内', drag.sliderInRegion === false, JSON.stringify(drag));
 
   // 再确认真的能拖：拖滑块应当改页码，而不是把窗口移走

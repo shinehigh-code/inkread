@@ -216,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "app": config.APP_NAME,
                 "version": config.VERSION,
-                # 窗口拖动区域，测试与自检拿它做断言（底部栏必须不在其中）
+                # 网页内拖动区选择器；应匹配不到任何元素，拖动由系统边框负责
                 "dragRegion": config.DRAG_REGION,
             }
 

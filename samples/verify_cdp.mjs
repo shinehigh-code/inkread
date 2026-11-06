@@ -213,36 +213,59 @@ try {
   ok('无「章节不存在」报错', !/章节不存在/.test(t2.errBanner), t2.errBanner);
 
   // 3. 无痕开关：即时切换、不中断阅读、书架同步
+  // 上一次运行（或手工截图）可能把书留在无痕态，先确保回到普通态
+  await fetch(`${BASE}/api/private/set`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: md.id, enabled: false }),
+  }).catch(() => {});
   await nav(`#/read/${md.id}`, md.id);
   const t3 = await evalJs(cdp, sid, `(async () => {
     const hashBefore = location.hash;
     const chBefore = document.getElementById('chindex').textContent.trim();
     const fsCount = document.querySelectorAll('[data-act="fullscreen"]').length;
-    document.getElementById('privbtn').click();
+    document.getElementById('privtoggle').click();
     await new Promise(r => setTimeout(r, 900));
     const on = {
       hash: location.hash,
-      btnOn: document.querySelector('#privbtn').classList.contains('on'),
-      badgeShown: !document.getElementById('privbadge').hidden,
+      btnOn: document.querySelector('#privtoggle').classList.contains('on'),
+      label: (document.getElementById('privtext')?.textContent || '').trim(),
       bookmarkHidden: document.getElementById('bmbtn').hidden,
+      bookmarkRowHidden: document.getElementById('bmrow').hidden,
       stillReading: (document.getElementById('flow')?.textContent || '').trim().length > 20,
       ch: document.getElementById('chindex').textContent.trim(),
     };
     const shelfOn = await (await fetch('/api/library')).json();
-    document.getElementById('privbtn').click();
+    document.getElementById('privtoggle').click();
     await new Promise(r => setTimeout(r, 900));
     const shelfOff = await (await fetch('/api/library')).json();
     return { hashBefore, chBefore, fsCount, on,
       removed: !shelfOn.books.some(b => b.id === '${md.id}'),
       restored: shelfOff.books.some(b => b.id === '${md.id}'),
-      btnOff: !document.querySelector('#privbtn').classList.contains('on') };
+      btnOff: !document.querySelector('#privtoggle').classList.contains('on') };
   })()`);
-  ok('标题栏与阅读器共用全屏入口', t3.fsCount >= 2, String(t3.fsCount));
-  ok('无痕开关即时生效', t3.on.btnOn && t3.on.badgeShown && t3.on.bookmarkHidden, JSON.stringify(t3.on));
+  ok('全屏入口唯一（只在标题栏）', t3.fsCount === 1, String(t3.fsCount));
+  ok('无痕开关即时生效',
+    t3.on.btnOn && t3.on.label === '无痕中' && t3.on.bookmarkHidden && t3.on.bookmarkRowHidden,
+    JSON.stringify(t3.on));
   ok('无痕切换不中断阅读',
     t3.on.stillReading && t3.on.hash === t3.hashBefore && t3.on.ch === t3.chBefore, JSON.stringify(t3.on));
   ok('无痕开启后书架移除', t3.removed);
   ok('退出无痕后书重新出现', t3.restored && t3.btnOff);
+
+  // 3b. 按钮分层：窗口操作只在标题栏，阅读偏好收进设置面板
+  const t3b = await evalJs(cdp, sid, `({
+    topCvt: !!document.querySelector('.r-bar:not(.btm) #cvt'),
+    topBookmark: !!document.querySelector('.r-bar:not(.btm) #bmbtn'),
+    popCvt: !!document.querySelector('#pop #cvt'),
+    popBookmark: !!document.querySelector('#pop #bmbtn'),
+    groups: document.querySelectorAll('.r-bar:not(.btm) .r-group').length,
+    fsInReader: document.querySelectorAll('.r-bar [data-act="fullscreen"]').length,
+    fsInTitlebar: document.querySelectorAll('.titlebar [data-act="fullscreen"]').length,
+  })`);
+  ok('繁简与书签收进阅读设置',
+    !t3b.topCvt && !t3b.topBookmark && t3b.popCvt && t3b.popBookmark, JSON.stringify(t3b));
+  ok('顶栏三段式分组', t3b.groups === 2, String(t3b.groups));
+  ok('全屏按钮只在标题栏', t3b.fsInReader === 0 && t3b.fsInTitlebar === 1, JSON.stringify(t3b));
 
   // 4. 进度条到底不回开头
   if (single) {

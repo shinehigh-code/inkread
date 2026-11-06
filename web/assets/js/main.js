@@ -21,9 +21,9 @@ function shell() {
   <div class="titlebar">
     <div class="brand"><div class="logo">墨</div><div class="name">墨读</div><div class="tag">本地阅读器</div></div>
     <div class="win-ctl">
-      <button data-act="win" data-a="minimize" title="最小化">${icon('min', 15)}</button>
-      <button data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 14)}</button>
-      <button class="close" data-act="win" data-a="close" title="关闭">${icon('close', 15)}</button>
+      <button data-act="win" data-a="minimize" title="最小化" aria-label="最小化">${icon('min', 15)}</button>
+      <button id="win-fs" data-act="fullscreen" title="全屏 (F11)" aria-label="切换全屏">${icon('fullscreen', 14)}</button>
+      <button class="close" data-act="win" data-a="close" title="关闭" aria-label="关闭">${icon('close', 15)}</button>
     </div>
   </div>
   <div class="shell">

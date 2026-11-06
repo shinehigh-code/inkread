@@ -63,12 +63,16 @@ export class ComicReader {
     return `
   <div class="reader" id="reader">
     <div class="r-bar">
-      <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
+      <div class="r-group left">
+        <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
+        ${this.meta.kind === 'pdf' ? `<button class="icon-btn" data-act="toc" title="PDF 大纲">${icon('toc', 17)}</button>` : ''}
+      </div>
       <div class="r-title" id="rtitle"></div>
-      <span class="private-badge" id="privbadge" ${this.meta.private ? '' : 'hidden'} title="无痕阅读：不加入书架，也不保存进度与书签">无痕</span>
-      ${this.meta.kind === 'pdf' ? `<button class="icon-btn" data-act="toc" title="PDF 大纲">${icon('toc', 17)}</button>` : ''}
-      <button class="icon-btn ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privbtn" title="切换无痕阅读">${icon('private', 16)}</button>
-      <button class="icon-btn" data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 16)}</button>
+      <div class="r-group right">
+        <button class="private-toggle ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privtoggle" title="切换无痕阅读">
+          ${icon('private', 15)}<span id="privtext">${this.meta.private ? '无痕中' : '无痕'}</span>
+        </button>
+      </div>
     </div>
     <div class="comic-stage" id="stage">
       <div class="comic-wrap" id="wrap"></div>

@@ -74,19 +74,20 @@ export class TextReader {
     return `
   <div class="reader" id="reader">
     <div class="r-bar">
-      <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
+      <div class="r-group left">
+        <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
+        <button class="icon-btn" data-act="toc" title="目录">${icon('toc', 17)}</button>
+      </div>
       <div class="r-title" id="rtitle"></div>
-      <span class="private-badge" id="privbadge" ${this.meta.private ? '' : 'hidden'} title="无痕阅读：不加入书架，也不保存进度与书签">无痕</span>
-      <button class="icon-btn" data-act="toc" title="目录">${icon('toc', 17)}</button>
-      <select class="sel" id="cvt" style="height:28px;font-size:12px;width:84px" title="繁简转换">
-        ${Object.entries(CONVERT_NAMES).map(([k, v]) => `<option value="${k}" ${this.s.convert === k ? 'selected' : ''}>${v}</option>`).join('')}
-      </select>
-      <button class="icon-btn" data-act="search" title="搜索 (Ctrl+F)">${icon('search', 17)}</button>
-      <button class="icon-btn" data-act="bookmark" id="bmbtn" title="添加书签" ${this.meta.private ? 'hidden' : ''}>${icon('bookmark', 17)}</button>
-      <button class="icon-btn" data-act="tts" title="语音朗读">${icon('speaker', 17)}</button>
-      <button class="icon-btn" data-act="font" title="阅读设置">${icon('type', 17)}</button>
-      <button class="icon-btn ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privbtn" title="切换无痕阅读">${icon('private', 16)}</button>
-      <button class="icon-btn" data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 16)}</button>
+      <div class="r-group right">
+        <button class="icon-btn" data-act="search" title="搜索 (Ctrl+F)">${icon('search', 17)}</button>
+        <button class="icon-btn" data-act="tts" title="语音朗读">${icon('speaker', 17)}</button>
+        <div class="r-sep"></div>
+        <button class="private-toggle ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privtoggle" title="切换无痕阅读">
+          ${icon('private', 15)}<span id="privtext">${this.meta.private ? '无痕中' : '无痕'}</span>
+        </button>
+        <button class="icon-btn" data-act="font" id="fontbtn" title="阅读设置">${icon('type', 17)}</button>
+      </div>
     </div>
 
     <div class="stage" id="stage">
@@ -152,6 +153,11 @@ export class TextReader {
     <div class="pop" id="pop" style="display:none">
       <div class="pop-head"><span>阅读设置</span>
         <button class="icon-btn" data-act="font" title="关闭">${icon('close', 14)}</button></div>
+      <h4>阅读偏好</h4>
+      <div class="pop-row"><label>繁简</label>
+        <select class="sel" id="cvt">${Object.entries(CONVERT_NAMES).map(([k, v]) => `<option value="${k}" ${this.s.convert === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="pop-row" id="bmrow" ${this.meta.private ? 'hidden' : ''}><label>书签</label>
+        <button class="btn" data-act="bookmark" id="bmbtn" ${this.meta.private ? 'hidden' : ''}>添加书签</button></div>
       <h4>主题</h4>
       <div class="swatches">${THEMES.map((t) => `<div class="swatch ${this.s.theme === t ? 'on' : ''}" data-t="${t}" data-act="ptheme" title="${t}"></div>`).join('')}</div>
       <h4>字体</h4>
@@ -597,9 +603,10 @@ export class TextReader {
 
   async addBookmark() {
     if (this.meta.private) {
-      toast('隐私阅读不会保存书签');
+      toast('无痕阅读不会保存书签');
       return;
     }
+    if (this.popOpen) this.togglePop(false);
     const label = this.s.mode === 'scroll'
       ? `${this.chTitle} · ${Math.round(this.pct() * 100)}%`
       : `${this.chTitle} · 第 ${this.curPage + 1} 页`;

@@ -283,28 +283,28 @@ const { chromium } = require('playwright');
   if (md) {
     await page.goto(`${base}/#/read/${md.id}`);
     await page.reload();
-    await page.waitForSelector('#privbtn');
+    await page.waitForSelector('#privtoggle');
     await page.waitForTimeout(800);
     const hashBefore = await page.evaluate(() => location.hash);
     const fsCount = await page.evaluate(() => document.querySelectorAll('[data-act="fullscreen"]').length);
-    ok('标题栏与阅读器共用全屏入口', fsCount >= 2, String(fsCount));
+    ok('全屏入口唯一（只在标题栏）', fsCount === 1, String(fsCount));
     const mdCh0 = await page.textContent('#chindex');
-    await page.click('#privbtn');
+    await page.click('#privtoggle');
     await page.waitForTimeout(700);
     const pv = await page.evaluate(() => ({
       hash: location.hash,
-      on: document.querySelector('#privbtn').classList.contains('on'),
-      badge: !document.getElementById('privbadge').hidden,
+      on: document.querySelector('#privtoggle').classList.contains('on'),
+      label: (document.getElementById('privtext')?.textContent || '').trim(),
       bookmarkHidden: document.getElementById('bmbtn').hidden,
-      stillReading: !!document.querySelector('.flow p'),
+      stillReading: (document.getElementById('flow')?.textContent || '').trim().length > 20,
       ch: document.getElementById('chindex').textContent,
     }));
     ok('无痕开关即时生效且不中断阅读',
-      pv.on && pv.badge && pv.bookmarkHidden && pv.stillReading && pv.hash === hashBefore && pv.ch === mdCh0,
+      pv.on && pv.label === '无痕中' && pv.bookmarkHidden && pv.stillReading && pv.hash === hashBefore && pv.ch === mdCh0,
       JSON.stringify(pv));
     const shelf1 = await (await fetch(base + '/api/library')).json();
     ok('无痕开启后书架移除该书', !shelf1.books.some((b) => b.id === md.id));
-    await page.click('#privbtn');
+    await page.click('#privtoggle');
     await page.waitForTimeout(700);
     const shelf2 = await (await fetch(base + '/api/library')).json();
     ok('退出无痕后书重新出现', shelf2.books.some((b) => b.id === md.id));

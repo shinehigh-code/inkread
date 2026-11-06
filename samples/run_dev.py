@@ -15,7 +15,7 @@ httpd, port = serve()
 samples = ROOT / "samples"
 paths = []
 for p in sorted(samples.iterdir()):
-    if p.suffix.lower() in (".txt", ".md", ".epub", ".cbz", ".7z"):
+    if p.suffix.lower() in (".txt", ".md", ".epub", ".pdf", ".cbz", ".7z"):
         paths.append(str(p))
     elif p.is_dir() and p.name.startswith("comic"):
         paths.append(str(p))

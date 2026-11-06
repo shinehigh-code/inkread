@@ -10,7 +10,7 @@ from pathlib import Path
 
 APP_ID = "InkRead"
 APP_NAME = "墨读"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # 可拖动窗口的区域。只认顶部：标题栏 + 阅读器/漫画阅读器的顶部工具栏。
 # 注意必须排除底部栏（.r-bar.btm）—— 那里面有进度条，选中它会变成拖窗口。
@@ -25,6 +25,7 @@ COMIC_EXTS = {
     "cbt": "comic", "tar": "comic",
 }
 EPUB_EXTS = {"epub": "epub"}
+PDF_EXTS = {"pdf": "pdf"}
 
 COMIC_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 
@@ -39,6 +40,8 @@ def classify(path: str) -> str | None:
         return TEXT_EXTS[ext]
     if ext in EPUB_EXTS:
         return "epub"
+    if ext in PDF_EXTS:
+        return "pdf"
     if ext in COMIC_EXTS:
         return "comic"
     return None

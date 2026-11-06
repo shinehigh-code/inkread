@@ -100,13 +100,14 @@ export class TextReader {
     <div class="selection-menu" id="selmenu" hidden>
       <div class="selection-actions">
         <button data-act="sel-speak" title="朗读选中文字">${icon('speaker', 14)}<span>朗读</span></button>
-        <button data-act="sel-translate" title="使用本地基础词库中英互译">${icon('translate', 14)}<span>中英互译</span></button>
+        <button data-act="sel-translate" title="本地词库查词，不会联网">${icon('translate', 14)}<span>离线查词</span></button>
+        <button data-act="sel-excerpt" title="保存到本机摘录">${icon('bookmark', 14)}<span>存摘录</span></button>
         <button data-act="sel-copy" title="复制选中文字">${icon('copy', 14)}<span>复制</span></button>
       </div>
       <div class="selection-result" id="selresult" hidden>
-        <div class="selection-result-head"><span id="seldir">离线翻译</span><button data-act="sel-close" title="关闭">${icon('close', 12)}</button></div>
+        <div class="selection-result-head"><span id="seldir">离线查词</span><button data-act="sel-close" title="关闭">${icon('close', 12)}</button></div>
         <div class="selection-result-text" id="seltext"></div>
-        <div class="selection-result-note" id="selnote">使用本地基础词库，文字不会上传。</div>
+        <div class="selection-result-note" id="selnote">只覆盖常见词句，未收录内容保留原文，文字不会上传。</div>
       </div>
     </div>
 
@@ -782,6 +783,26 @@ export class TextReader {
     this.hideSelectionMenu(true);
   }
 
+  async saveExcerpt() {
+    if (!this.selectedText) return;
+    if (this.meta.private) {
+      toast('无痕阅读不会保存摘录');
+      return;
+    }
+    try {
+      await api.addExcerpt({
+        bid: this.meta.id,
+        title: this.meta.title,
+        chapter: this.chTitle || '',
+        text: this.selectedText,
+      });
+      toast('已保存到摘录');
+      this.hideSelectionMenu(true);
+    } catch (e) {
+      toast(e.message || '保存摘录失败');
+    }
+  }
+
   async translateSelection() {
     const text = this.selectedText;
     if (!text) return;
@@ -789,7 +810,7 @@ export class TextReader {
     const out = this.$('#seltext');
     const note = this.$('#selnote');
     result.hidden = false;
-    out.textContent = '正在离线翻译…';
+    out.textContent = '正在本地查词…';
     note.textContent = '文字只在本机处理，不会上传。';
     try {
       const data = await api.translate(text);
@@ -898,6 +919,7 @@ export class TextReader {
         }
         break;
       case 'sel-translate': this.translateSelection(); break;
+      case 'sel-excerpt': this.saveExcerpt(); break;
       case 'sel-copy': this.copySelection(); break;
       case 'sel-close': this.hideSelectionMenu(true); break;
       case 'tts':
@@ -1064,7 +1086,14 @@ export class TextReader {
         break;
       case 'Home': e.preventDefault(); this.loadChapter(0, 0); break;
       case 'End': e.preventDefault(); this.loadChapter(this.total - 1, 99999); break;
-      case 'Escape': location.hash = '#/library'; break;
+      case 'Escape':
+        // 逐级退出：先收面板/抽屉/选区/朗读，最后才返回书架
+        if (this.popOpen) this.togglePop(false);
+        else if (this.drawer) this.closeDrawers();
+        else if (this.$('#selmenu') && !this.$('#selmenu').hidden) this.hideSelectionMenu(true);
+        else if (this.speaker && this.speaker.active) this.speaker.stop('user');
+        else location.hash = '#/library';
+        break;
       case '+':
       case '=':
         patchSettings({ size: Math.min(30, this.s.size + 1) });

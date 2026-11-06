@@ -193,6 +193,10 @@ def main():
         easy_drag=False,
         width=int(win_cfg.get("w", 1180)),
         height=int(win_cfg.get("h", 780)),
+        # px/py 是 Win32 物理像素，交给 create_window 的 x/y；w/h 仍是逻辑像素
+        x=int(win_cfg["px"]) if win_cfg.get("px") is not None else None,
+        y=int(win_cfg["py"]) if win_cfg.get("py") is not None else None,
+        fullscreen=bool(win_cfg.get("fullscreen")),
         min_size=(960, 600),
     )
     # 记到模块级（不是 JsApi 属性），供原生对话框使用
@@ -235,13 +239,22 @@ def main():
 
     def _save_window_state():
         try:
-            state = str(getattr(window, "state", "") or "").lower()
-            if "maxim" not in state and "fullscreen" not in state:
-                httpd.ctx.settings["window"] = {"w": int(window.width), "h": int(window.height)}
-                httpd.ctx.save_settings()
-            log("窗口已关闭，尺寸已保存")
+            # 进度是内存态，关窗时必须先落盘，否则最后一次阅读位置会丢
+            httpd.ctx.lib.flush()
+            win = dict(httpd.ctx.settings.get("window") or {})
+            # 全屏偏好由前端切换时即时保存；全屏/最大化状态下不覆盖普通窗口尺寸
+            if not win.get("fullscreen"):
+                from app import win32 as _w
+
+                b = _w.bounds()
+                win["w"], win["h"] = int(window.width), int(window.height)
+                if b.get("w"):
+                    win["px"], win["py"] = b["x"], b["y"]
+            httpd.ctx.settings["window"] = win
+            httpd.ctx.save_settings()
+            log("窗口已关闭，尺寸、位置与全屏状态已保存")
         except Exception as e:
-            log(f"保存窗口尺寸失败：{e}")
+            log(f"保存窗口状态失败：{e}")
         _clear_instance()
 
     window.events.closing += _save_window_state

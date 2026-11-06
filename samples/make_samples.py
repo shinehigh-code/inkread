@@ -246,12 +246,29 @@ def make_7z():
             z.write(f, f"pages/{f.name}")
 
 
+def make_pdf():
+    """生成带中文文字层与大纲的三页 PDF，用来验证按页渲染与目录跳转。"""
+    import pymupdf as fitz
+
+    doc = fitz.open()
+    for i in range(3):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((72, 100), f"第{i + 1}章 PDF 测试", fontsize=22, fontname="china-s")
+        page.insert_text((72, 150), "这一段用来验证 PDF 的文字层与页面渲染。", fontsize=12, fontname="china-s")
+        page.draw_rect(fitz.Rect(72, 200, 320, 320), color=(0.3, 0.4, 0.5), width=2)
+    doc.set_toc([[1, "第一章 概述", 1], [1, "第二章 细节", 2], [1, "第三章 结论", 3]])
+    doc.set_metadata({"title": "墨读 PDF 样例", "author": "墨读"})
+    doc.save(HERE / "demo.pdf")
+    doc.close()
+
+
 if __name__ == "__main__":
     make_novel()
     make_long_novel()
     make_md()
     make_epub()
     make_comic()
+    make_pdf()
     try:
         make_7z()
     except Exception as e:

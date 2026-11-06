@@ -12,7 +12,7 @@ import webbrowser
 from urllib.parse import urlparse
 
 FILE_TYPES = (
-    "电子书与漫画 (*.txt;*.md;*.markdown;*.epub;*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z;*.cbt;*.tar)",
+    "电子书与漫画 (*.txt;*.md;*.markdown;*.epub;*.pdf;*.cbz;*.zip;*.cbr;*.rar;*.cb7;*.7z;*.cbt;*.tar)",
     "所有文件 (*.*)",
 )
 

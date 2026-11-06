@@ -465,7 +465,7 @@ kbd {
 
 /* ============================================================ 选中文字操作 */
 .selection-menu {
-  position: absolute; z-index: 82; min-width: 236px; max-width: min(420px, calc(100% - 24px));
+  position: absolute; z-index: 82; min-width: 292px; max-width: min(420px, calc(100% - 24px));
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-2);
   box-shadow: var(--shadow-2); overflow: hidden; animation: popin var(--t-fast) var(--ease);
 }

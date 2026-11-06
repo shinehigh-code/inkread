@@ -33,7 +33,8 @@ export class LibraryView {
       <div class="lib-head">
         <div class="lib-title">${this.scope === 'recent' ? '最近阅读' : '全部图书'}<small id="libcount"></small></div>
         <div class="lib-tools">
-          <div class="search-box">${icon('search', 15)}<input id="libq" placeholder="搜索书名" value="${esc(this.q)}"></div>
+          <div class="search-box">${icon('search', 15)}<input id="libq" placeholder="书名，或全库检索关键词" value="${esc(this.q)}"></div>
+          <button class="btn ghost" data-act="search-all" title="在所有书的正文里查找">全库检索</button>
           <select class="sel" id="libsort">
             <option value="recent">最近阅读</option>
             <option value="title">按书名</option>
@@ -65,7 +66,7 @@ export class LibraryView {
   metaLine(b) {
     const parts = [];
     if (b.author) parts.push(b.author);
-    if (b.kind === 'comic') parts.push(`${b.pages || '?'} 页`);
+    if (b.kind === 'comic' || b.kind === 'pdf') parts.push(`${b.pages || '?'} 页`);
     else parts.push(`${b.chapters || '?'} 章`);
     if (b.size) parts.push(fmtSize(b.size));
     return parts.join(' · ');
@@ -140,10 +141,35 @@ export class LibraryView {
     this.$body.innerHTML = html;
   }
 
+  renderSearchResults(results, kw) {
+    const count = this.app.main.querySelector('#libcount');
+    if (count) count.textContent = `${results.length} 条结果`;
+    if (!results.length) {
+      this.$body.innerHTML = `<div class="sr-empty" style="padding:40px">书架里没有找到「${esc(kw)}」</div>`;
+      return;
+    }
+    this.$body.innerHTML = `<div class="search-res" style="padding:8px 16px">${results.map((r) => `
+      <div class="sr-item" data-act="sr-open" data-id="${r.id}" data-ch="${r.chapter}">
+        <div class="sr-ch">${esc(r.title)} · ${esc(r.chapterTitle)}</div>
+        <div class="sr-ex">${esc(r.excerpt)}</div>
+      </div>`).join('')}</div>
+      <div style="padding:8px 16px"><button class="btn" data-act="back-to-shelf">返回书架</button></div>`;
+  }
+
   onAction(name, el) {
     if (name === 'open') {
       const host = el.closest('[data-id]');
       if (host) location.hash = `#/read/${host.dataset.id}`;
+    } else if (name === 'search-all') {
+      const kw = (this.app.main.querySelector('#libq')?.value || '').trim();
+      if (!kw) { toast('先在搜索框输入关键词'); return; }
+      this.$body.innerHTML = '<div class="sr-empty" style="padding:40px">正在检索全部书籍…</div>';
+      api.searchAll(kw).then((res) => this.renderSearchResults(res.results, kw))
+        .catch((e) => toast(e.message));
+    } else if (name === 'sr-open') {
+      location.hash = `#/read/${el.dataset.id}?ch=${el.dataset.ch}`;
+    } else if (name === 'back-to-shelf') {
+      this.refresh();
     } else if (name === 'del') {
       const id = el.dataset.id;
       api.removeBook(id).then(() => {

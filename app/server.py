@@ -13,7 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import cache
 from . import config
+from . import excerpts
 from .handlers import BookError
 from .library import Library
 from .textproc import safe_join
@@ -43,6 +45,11 @@ class Ctx:
         # 由 main 注入：运行中收到新文件时，通知前端跳到对应书籍
         self.navigate = None
         self._load_settings()
+        # 孤立缓存清理放后台线程，不拖慢启动
+        threading.Thread(
+            target=lambda: cache.sweep(set(self.lib.data["books"].keys())),
+            name="inkread-cache-sweep", daemon=True,
+        ).start()
 
     def _load_settings(self):
         f = config.data_dir() / "settings.json"
@@ -185,6 +192,24 @@ class Handler(BaseHTTPRequestHandler):
 
             return serve_static
 
+        # ---- 立即把内存中累积的进度落盘（退出程序、测试断言前调用）
+        if path == "/api/flush" and method == "POST":
+            def flush(qs, body, p):
+                ctx.lib.flush()
+                return {"ok": True}
+
+            return flush
+
+        # ---- 缓存占用统计与手动清空（只清可重建的解析目录）
+        if path == "/api/cache" and method == "GET":
+            return lambda qs, body, p: cache.stats()
+
+        if path == "/api/cache/clear" and method == "POST":
+            def clear_cache(qs, body, p):
+                return cache.clear()
+
+            return clear_cache
+
         # ---- 实例存活探测（「用墨读打开」第二个文件时用来找已运行的窗口）
         if path == "/api/ping" and method == "GET":
             return lambda qs, body, p: {
@@ -226,6 +251,41 @@ class Handler(BaseHTTPRequestHandler):
                 return translate(text)
 
             return translate_selection
+
+        # ---- 跨书全文检索（索引只覆盖书架里的书）
+        if path == "/api/search/all" and method == "GET":
+            def search_all(qs, body, p):
+                from .search import search
+
+                kw = (qs.get("q") or [""])[0]
+                return {"results": search(ctx.lib, kw)}
+
+            return search_all
+
+        # ---- 摘录：无痕阅读拒绝落盘
+        if path == "/api/excerpts":
+            if method == "GET":
+                return lambda qs, body, p: {"items": excerpts.load()}
+            if method == "POST":
+                def add_excerpt(qs, body, p):
+                    if str(body.get("bid") or "") in ctx.lib.private:
+                        raise BookError("无痕阅读不会保存摘录")
+                    return {"items": excerpts.add(body)}
+
+                return add_excerpt
+
+        if path == "/api/excerpts/delete" and method == "POST":
+            def del_excerpt(qs, body, p):
+                return {"items": excerpts.remove(str(body.get("id") or ""))}
+
+            return del_excerpt
+
+        if path == "/api/excerpts/export" and method == "POST":
+            def export_excerpts(qs, body, p):
+                out, count = excerpts.export_markdown()
+                return {"ok": True, "path": out, "count": count}
+
+            return export_excerpts
 
         # ---- 设置
         if path == "/api/settings":
@@ -345,8 +405,8 @@ class Handler(BaseHTTPRequestHandler):
                 meta = ctx.lib.get(bid)
                 if not meta:
                     raise BookError("书籍不在书库中")
-                if meta["kind"] != "comic":
-                    raise BookError("该书籍不是漫画")
+                if meta["kind"] not in ("comic", "pdf"):
+                    raise BookError("该书籍不支持按页读取")
                 handle = ctx.lib.registry.get(meta)
                 data, ctype = handle.page(idx)
                 return data, ctype

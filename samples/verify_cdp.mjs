@@ -1,0 +1,336 @@
+// 零依赖界面回归：Node 22 原生 fetch + WebSocket 直连 CDP，不需要 playwright / puppeteer。
+//
+// 用法：
+//   python samples/run_dev.py                 # 另一个终端起服务，记下 PORT
+//   node samples/verify_cdp.mjs <PORT>
+//
+// 说明：Windows 版 Edge 是「启动即交接」，puppeteer.launch 会因首进程退出误报失败，
+// 因此这里 spawn 带调试端口的浏览器，再轮询 /json/version 直连 CDP。
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = Number(process.argv[2] || 8899);
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+function ok(name, cond, extra = '') {
+  results.push({ name, cond: !!cond });
+  console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra ? `  | ${extra}` : ''));
+}
+
+class CDP {
+  constructor(url) {
+    this.id = 0;
+    this.pending = new Map();
+    this.ws = new WebSocket(url);
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', () => resolve(), { once: true });
+      this.ws.addEventListener('error', (e) => reject(new Error('CDP 连接失败: ' + (e.message || ''))), { once: true });
+    });
+    this.ws.addEventListener('message', (ev) => {
+      let msg;
+      try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        msg.error ? reject(new Error(`${msg.error.message} (${msg.error.code})`)) : resolve(msg.result);
+      }
+    });
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    const p = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    this.ws.send(JSON.stringify(payload));
+    return p;
+  }
+  close() { try { this.ws.close(); } catch { /* 忽略 */ } }
+}
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.unref();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+}
+
+async function waitForCDP(port, timeout = 30000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) });
+      if (r.ok) return await r.json();
+    } catch { /* 还没起来 */ }
+    await sleep(120);
+  }
+  throw new Error('CDP 端口未就绪');
+}
+
+async function waitExpr(cdp, sid, expr, timeout = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const r = await cdp.send('Runtime.evaluate', {
+      expression: `(()=>{try{return !!(${expr})}catch(e){return false}})()`,
+      returnByValue: true, awaitPromise: true,
+    }, sid);
+    if (r?.result?.value === true) return true;
+    await sleep(150);
+  }
+  throw new Error('等待超时: ' + expr);
+}
+
+async function evalJs(cdp, sid, expression) {
+  const r = await cdp.send('Runtime.evaluate', {
+    expression, returnByValue: true, awaitPromise: true,
+  }, sid);
+  if (r.exceptionDetails) throw new Error('页面 JS 异常: ' + JSON.stringify(r.exceptionDetails).slice(0, 400));
+  return r.result?.value;
+}
+
+const EDGE = [
+  process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+].find((p) => p && existsSync(p));
+
+if (!EDGE) { console.error('找不到 Edge/Chrome，可设 CHROME_PATH'); process.exit(2); }
+
+let lib;
+try {
+  lib = await (await fetch(`${BASE}/api/library`)).json();
+} catch (e) {
+  console.error(`连不上 ${BASE}，先运行 python samples/run_dev.py`, e.message);
+  process.exit(2);
+}
+const novel = lib.books.find((b) => b.title.includes('全本')) || lib.books.find((b) => b.kind === 'txt');
+const md = lib.books.find((b) => b.fmt === 'md');
+const single = lib.books.find((b) => b.kind === 'txt' && b.id !== novel?.id);
+const pdf = lib.books.find((b) => b.fmt === 'pdf');
+if (!novel || !md) { console.error('样例书不全，先运行 python samples/make_samples.py'); process.exit(2); }
+console.log(`服务 ${BASE} | 书库 ${lib.books.length} 本 | 小说 ${novel.id} | Markdown ${md.id}`);
+
+const profile = mkdtempSync(join(tmpdir(), 'inkread-cdp-'));
+const debugPort = await freePort();
+const child = spawn(EDGE, [
+  '--headless=new', '--do-not-de-elevate', '--no-sandbox', '--disable-dev-shm-usage',
+  `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, '--remote-allow-origins=*',
+  '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
+  '--window-size=1280,820', 'about:blank',
+], { stdio: 'ignore', windowsHide: true });
+child.on('error', () => {});
+
+let cdp;
+const pageErrors = [];
+try {
+  const version = await waitForCDP(debugPort);
+  cdp = new CDP(version.webSocketDebuggerUrl);
+  await cdp.ready;
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  await cdp.send('Page.enable', {}, sid);
+  await cdp.send('Runtime.enable', {}, sid);
+  await cdp.send('Network.enable', {}, sid);
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true }, sid);
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 820, deviceScaleFactor: 1, mobile: false,
+  }, sid);
+  cdp.ws.addEventListener('message', (ev) => {
+    try {
+      const m = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+      if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params?.exceptionDetails;
+        pageErrors.push(d?.exception?.description || d?.text || 'exception');
+      }
+    } catch { /* 忽略 */ }
+  });
+
+  const reset = (id) => fetch(`${BASE}/api/book/${id}/progress`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chapter: 0, page: 0, scroll: 0, pct: 0 }),
+  });
+  const nav = async (hash, resetId) => {
+    if (resetId) await reset(resetId);
+    await cdp.send('Page.navigate', { url: `${BASE}/${hash}` }, sid);
+    await waitExpr(cdp, sid, "document.readyState==='complete'");
+    await waitExpr(cdp, sid, "!!document.querySelector('#chindex, #pglabel')");
+    await sleep(900);
+  };
+
+  // 1. 多章导航：按钮切章、进度条跨章、拖到底停末尾
+  await nav(`#/read/${novel.id}`, novel.id);
+  const t1 = await evalJs(cdp, sid, `(async () => {
+    const ch = () => document.getElementById('chindex').textContent.trim();
+    const before = ch();
+    const nextDisabled = document.querySelector('[data-act="next-ch"]').disabled;
+    document.querySelector('[data-act="next-ch"]').click();
+    await new Promise(r => setTimeout(r, 1100));
+    const afterBtn = ch();
+    const s = document.getElementById('pgsld');
+    s.value = '880';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 1200));
+    const afterSlider = ch();
+    s.value = '1000';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 1200));
+    return { before, nextDisabled, afterBtn, afterSlider,
+             label: document.getElementById('pglabel').textContent };
+  })()`);
+  ok('多章书下一章按钮可用', t1.nextDisabled === false, JSON.stringify(t1));
+  ok('下一章按钮真的切章', t1.before !== t1.afterBtn, JSON.stringify(t1));
+  ok('拖动进度条可跨章', t1.afterBtn !== t1.afterSlider, JSON.stringify(t1));
+  ok('进度条拖到底停在末尾', /100%/.test(t1.label), t1.label);
+
+  // 2. Markdown 分章：目录与章节数一致，目录点击不报错
+  await nav(`#/read/${md.id}`, md.id);
+  const t2 = await evalJs(cdp, sid, `(async () => {
+    const ch = () => document.getElementById('chindex').textContent.trim();
+    const before = ch();
+    const nextDisabled = document.querySelector('[data-act="next-ch"]').disabled;
+    document.querySelector('[data-act="toc"]').click();
+    await new Promise(r => setTimeout(r, 200));
+    const tocCount = document.querySelectorAll('.toc-item').length;
+    document.querySelector('.toc-item[data-i="2"]')?.click();
+    await new Promise(r => setTimeout(r, 1100));
+    return { before, nextDisabled, tocCount, afterToc: ch(),
+             flowLen: (document.getElementById('flow')?.textContent || '').trim().length,
+             errBanner: document.querySelector('.toast')?.textContent || '' };
+  })()`);
+  ok('Markdown 按标题分章', t2.tocCount >= 4, String(t2.tocCount));
+  ok('Markdown 下一章按钮可用', t2.nextDisabled === false, JSON.stringify(t2));
+  ok('目录点第三项可跳转', t2.before !== t2.afterToc, JSON.stringify(t2));
+  ok('章节正文非空', t2.flowLen > 20, String(t2.flowLen));
+  ok('无「章节不存在」报错', !/章节不存在/.test(t2.errBanner), t2.errBanner);
+
+  // 3. 无痕开关：即时切换、不中断阅读、书架同步
+  await nav(`#/read/${md.id}`, md.id);
+  const t3 = await evalJs(cdp, sid, `(async () => {
+    const hashBefore = location.hash;
+    const chBefore = document.getElementById('chindex').textContent.trim();
+    const fsCount = document.querySelectorAll('[data-act="fullscreen"]').length;
+    document.getElementById('privbtn').click();
+    await new Promise(r => setTimeout(r, 900));
+    const on = {
+      hash: location.hash,
+      btnOn: document.querySelector('#privbtn').classList.contains('on'),
+      badgeShown: !document.getElementById('privbadge').hidden,
+      bookmarkHidden: document.getElementById('bmbtn').hidden,
+      stillReading: (document.getElementById('flow')?.textContent || '').trim().length > 20,
+      ch: document.getElementById('chindex').textContent.trim(),
+    };
+    const shelfOn = await (await fetch('/api/library')).json();
+    document.getElementById('privbtn').click();
+    await new Promise(r => setTimeout(r, 900));
+    const shelfOff = await (await fetch('/api/library')).json();
+    return { hashBefore, chBefore, fsCount, on,
+      removed: !shelfOn.books.some(b => b.id === '${md.id}'),
+      restored: shelfOff.books.some(b => b.id === '${md.id}'),
+      btnOff: !document.querySelector('#privbtn').classList.contains('on') };
+  })()`);
+  ok('标题栏与阅读器共用全屏入口', t3.fsCount >= 2, String(t3.fsCount));
+  ok('无痕开关即时生效', t3.on.btnOn && t3.on.badgeShown && t3.on.bookmarkHidden, JSON.stringify(t3.on));
+  ok('无痕切换不中断阅读',
+    t3.on.stillReading && t3.on.hash === t3.hashBefore && t3.on.ch === t3.chBefore, JSON.stringify(t3.on));
+  ok('无痕开启后书架移除', t3.removed);
+  ok('退出无痕后书重新出现', t3.restored && t3.btnOff);
+
+  // 4. 进度条到底不回开头
+  if (single) {
+    await nav(`#/read/${single.id}`, single.id);
+    const t4 = await evalJs(cdp, sid, `(async () => {
+      const s = document.getElementById('pgsld');
+      s.value = '1000';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 900));
+      return { slider: Number(s.value), label: document.getElementById('pglabel').textContent };
+    })()`);
+    ok('进度条拖到底不回开头', t4.slider >= 950, JSON.stringify(t4));
+  }
+
+  // 5. 新增能力：设置页控件、全库检索、PDF 按页渲染与大纲
+  const goto = async (hash, expr) => {
+    await cdp.send('Page.navigate', { url: `${BASE}/${hash}` }, sid);
+    await waitExpr(cdp, sid, "document.readyState==='complete'");
+    await waitExpr(cdp, sid, expr);
+    await sleep(700);
+  };
+
+  await goto('#/settings', "!!document.querySelector('#cache-size')");
+  await waitExpr(cdp, sid, `(() => {
+    const t = (document.getElementById('cache-size')?.textContent || '').trim();
+    return !!t && !t.includes('读取中') && !t.includes('读取失败');
+  })()`, 12000).catch(() => {});
+  const t5 = await evalJs(cdp, sid, `({
+    cache: !!document.querySelector('#cache-size'),
+    excerpt: !!document.querySelector('#excerpt-count'),
+    exportBtn: !!document.querySelector('[data-act="export-excerpts"]'),
+    cacheText: (document.getElementById('cache-size')?.textContent || '').trim(),
+  })`);
+  ok('设置页缓存与摘录控件齐全', t5.cache && t5.excerpt && t5.exportBtn, JSON.stringify(t5));
+  ok('缓存占用已读出', !!t5.cacheText && !t5.cacheText.includes('读取中'), t5.cacheText);
+
+  await goto('#/library', "!!document.querySelector('[data-act=\"search-all\"]')");
+  const t6 = await evalJs(cdp, sid, `(async () => {
+    document.getElementById('libq').value = '航标灯';
+    document.querySelector('[data-act="search-all"]').click();
+    await new Promise(r => setTimeout(r, 2600));
+    const items = document.querySelectorAll('[data-act="sr-open"]');
+    return { count: items.length, hasCh: items.length ? items[0].getAttribute('data-ch') !== null : false };
+  })()`);
+  ok('全库检索返回结果', t6.count >= 1, JSON.stringify(t6));
+  ok('检索结果带章节跳转', t6.hasCh, JSON.stringify(t6));
+
+  if (pdf) {
+    await reset(pdf.id); // 清掉上一轮保存的页码，保证从第 1 页开始
+    await goto(`#/read/${pdf.id}`, "!!document.querySelector('.cpage')");
+    const t7 = await evalJs(cdp, sid, `(async () => {
+      const label0 = document.getElementById('pglabel').textContent;
+      const tocBtn = document.querySelector('[data-act="toc"]');
+      tocBtn?.click();
+      await new Promise(r => setTimeout(r, 300));
+      const items = document.querySelectorAll('.toc-item');
+      items[1]?.click();
+      await new Promise(r => setTimeout(r, 700));
+      return { label0, tocBtn: !!tocBtn, items: items.length,
+               label1: document.getElementById('pglabel').textContent };
+    })()`);
+    ok('PDF 按页渲染', /\/ 3 页/.test(t7.label0), JSON.stringify(t7));
+    ok('PDF 大纲可跳转', t7.items >= 3 && t7.label0 !== t7.label1, JSON.stringify(t7));
+  }
+
+  ok('页面无 JS 异常', pageErrors.length === 0, pageErrors.slice(0, 3).join('; '));
+  await cdp.send('Target.closeTarget', { targetId });
+} catch (e) {
+  console.error('验证中断:', e.message);
+  results.push({ name: '验证流程完整执行', cond: false });
+} finally {
+  try { await cdp?.send('Browser.close'); } catch { /* 忽略 */ }
+  cdp?.close();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000) {
+    try {
+      await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: AbortSignal.timeout(800) });
+      await sleep(200);
+    } catch { break; }
+  }
+  if (child.exitCode === null) { try { child.kill('SIGKILL'); } catch { /* 忽略 */ } }
+  for (let i = 0; i < 8; i++) {
+    try { rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(300); }
+  }
+}
+
+const failed = results.filter((r) => !r.cond);
+console.log(`\n===== ${results.length - failed.length} 通过, ${failed.length} 失败 =====`);
+if (failed.length) console.log('失败项:', failed.map((r) => r.name));
+process.exitCode = failed.length ? 1 : 0;

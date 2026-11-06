@@ -566,6 +566,97 @@ def _find_rar_tool() -> str | None:
     return None
 
 
+# ------------------------------------------------------------------ PDF
+
+class PdfBook:
+    """PDF：按页渲染成图片，大纲作为目录。
+
+    用 PyMuPDF 而不是纯文字提取：教材与讲义里有大量图表、公式和扫描页，
+    只抽文字会整页丢失内容。渲染成图片后，扫描件和有文字层的都能读。
+    """
+    kind = "pdf"
+
+    def __init__(self, path: Path, book_id: str):
+        try:
+            import pymupdf as fitz
+        except ImportError as e:
+            # 精简版不带 PyMuPDF，给出可读提示而不是让导入异常冒到界面
+            raise BookError("当前是精简版，未包含 PDF 组件，请改用完整版墨读") from e
+
+        self.path = path
+        self.book_id = book_id
+        try:
+            self.doc = fitz.open(str(path))
+        except Exception as e:
+            raise BookError(f"PDF 打开失败：{e}") from e
+        if self.doc.needs_pass:
+            self.doc.close()
+            raise BookError("加密的 PDF 暂不支持")
+        self.pages = self.doc.page_count
+        if not self.pages:
+            self.doc.close()
+            raise BookError("PDF 没有页面")
+        self._render_cache: dict[int, bytes] = {}
+
+    def meta(self) -> dict:
+        d = self.doc.metadata or {}
+        return {
+            "title": (d.get("title") or "").strip() or self.path.stem,
+            "author": (d.get("author") or "").strip(),
+        }
+
+    def toc(self) -> list[dict]:
+        try:
+            outline = self.doc.get_toc(simple=True) or []
+        except Exception:
+            outline = []
+        out = []
+        for _lvl, title, page in outline:
+            idx = max(0, min(self.pages - 1, int(page) - 1))
+            out.append({"title": (title or "").strip()[:60] or f"第 {idx + 1} 页", "index": idx})
+        if not out:
+            out = [{"title": f"第 {i + 1} 页", "index": i} for i in range(self.pages)]
+        return out
+
+    def chapter(self, idx: int, mode: str = "none") -> dict:
+        raise BookError("PDF 按页阅读，请用目录跳转页码")
+
+    def page_count(self) -> int:
+        return self.pages
+
+    def page(self, n: int) -> tuple[bytes, str]:
+        import pymupdf as fitz
+
+        if not 0 <= n < self.pages:
+            raise BookError("页码超出范围")
+        if n in self._render_cache:
+            return self._render_cache[n], "image/png"
+        pix = self.doc[n].get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+        data = pix.tobytes("png")
+        if len(self._render_cache) > 12:
+            self._render_cache.clear()
+        self._render_cache[n] = data
+        return data, "image/png"
+
+    def page_text(self, n: int) -> str:
+        """文字层，供跨书检索使用；扫描页会返回空串。"""
+        if not 0 <= n < self.pages:
+            return ""
+        try:
+            return self.doc[n].get_text("text") or ""
+        except Exception:
+            return ""
+
+    def close(self):
+        self._render_cache.clear()
+        try:
+            self.doc.close()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ 漫画
+
 class ComicBook:
     kind = "comic"
 
@@ -682,6 +773,8 @@ def open_handle(meta: dict):
         return MdBook(path)
     if kind == "epub":
         return EpubBook(path, meta["id"], private=bool(meta.get("private")))
+    if kind == "pdf":
+        return PdfBook(path, meta["id"])
     if kind == "comic":
         return ComicBook(path, meta["id"])
     raise BookError(f"未知的书籍类型：{kind}")

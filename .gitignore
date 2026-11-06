@@ -16,6 +16,7 @@ __pycache__/
 samples/*.txt
 samples/*.md
 samples/*.epub
+samples/*.pdf
 samples/*.cbz
 samples/*.7z
 samples/comic_folder/
@@ -29,3 +30,6 @@ tools/publish.cmd
 .clidata/
 .clidata2/
 .clitest/
+
+# 可回退的本地版本备份（体积大，不入库）
+backup/

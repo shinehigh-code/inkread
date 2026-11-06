@@ -3,6 +3,7 @@ markdown
 bleach
 opencc-python-reimplemented
 beautifulsoup4
+pymupdf
 py7zr
 rarfile
 

@@ -13,6 +13,7 @@ export class ComicReader {
   constructor(app, info) {
     this.app = app;
     this.meta = info.meta;
+    this.toc = info.toc || [];
     this.total = info.meta.pages || 0;
     this.s = app.state.settings;
     this.fit = this.s.comic?.fit || 'fit-height';
@@ -65,6 +66,7 @@ export class ComicReader {
       <button class="icon-btn" data-act="back" title="返回书架 (Esc)">${icon('back', 17)}</button>
       <div class="r-title" id="rtitle"></div>
       <span class="private-badge" id="privbadge" ${this.meta.private ? '' : 'hidden'} title="无痕阅读：不加入书架，也不保存进度与书签">无痕</span>
+      ${this.meta.kind === 'pdf' ? `<button class="icon-btn" data-act="toc" title="PDF 大纲">${icon('toc', 17)}</button>` : ''}
       <button class="icon-btn ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privbtn" title="切换无痕阅读">${icon('private', 16)}</button>
       <button class="icon-btn" data-act="fullscreen" title="全屏 (F11)">${icon('fullscreen', 16)}</button>
     </div>
@@ -85,6 +87,12 @@ export class ComicReader {
       <button class="icon-btn cm-btn" data-act="spread" title="单页 / 双页">${icon(this.spread === 'double' ? 'double' : 'single', 16)}</button>
       <button class="icon-btn cm-btn" data-act="dir" title="阅读方向">${icon(this.dir === 'rtl' ? 'arrow-l' : 'arrow-r', 16)}</button>
     </div>
+    ${this.meta.kind === 'pdf' ? `
+    <div class="drawer left" id="toc-drawer">
+      <div class="drawer-hd"><div class="dt">PDF 大纲</div><div class="r-spacer"></div>
+        <button class="icon-btn" data-act="close-toc">${icon('close', 15)}</button></div>
+      <div class="drawer-bd" id="toclist"></div>
+    </div>` : ''}
   </div>`;
   }
 
@@ -212,6 +220,21 @@ export class ComicReader {
     if (sl && document.activeElement !== sl) sl.value = String(this.page);
   }
 
+  renderToc() {
+    const list = this.$('#toclist');
+    if (!list) return;
+    if (!this.toc.length) {
+      list.innerHTML = '<div class="sr-empty">这份 PDF 没有大纲</div>';
+      return;
+    }
+    list.innerHTML = this.toc.map((t) => `
+      <div class="toc-item ${Number(t.index) === this.page ? 'on' : ''}" data-act="toc-item" data-i="${t.index}">
+        <span class="ti">${Number(t.index) + 1}</span><span class="tt">${esc(t.title)}</span>
+      </div>`).join('');
+    const on = list.querySelector('.on');
+    if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+
   _saveNow() {
     if (this.meta.private) return;
     api.progress(this.meta.id, {
@@ -228,6 +251,15 @@ export class ComicReader {
     switch (name) {
       case 'back': location.hash = '#/library'; break;
       case 'private-toggle': togglePrivateMode(this); break;
+      case 'toc':
+        this.$('#toc-drawer').classList.toggle('open');
+        this.renderToc();
+        break;
+      case 'close-toc': this.$('#toc-drawer').classList.remove('open'); break;
+      case 'toc-item':
+        this.go(Number(el.dataset.i));
+        this.$('#toc-drawer').classList.remove('open');
+        break;
       case 'prev': this.prev(); break;
       case 'next': this.next(); break;
       case 'fit': {
@@ -277,7 +309,10 @@ export class ComicReader {
       case 'PageUp': e.preventDefault(); this.prev(); break;
       case 'Home': e.preventDefault(); this.go(0); break;
       case 'End': e.preventDefault(); this.go(this.total - 1); break;
-      case 'Escape': location.hash = '#/library'; break;
+      case 'Escape':
+        if (this.$('#toc-drawer')?.classList.contains('open')) this.$('#toc-drawer').classList.remove('open');
+        else location.hash = '#/library';
+        break;
       default: break;
     }
   }

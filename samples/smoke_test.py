@@ -75,18 +75,19 @@ paths = [
     str(samples / "traditional_big5.txt"),
     str(samples / "notes.md"),
     str(samples / "demo.epub"),
+    str(samples / "demo.pdf"),
     str(samples / "comic.cbz"),
     str(samples / "comic.7z"),
     str(samples / "comic_folder"),
 ]
 st, res = post("/api/library/add", {"paths": paths})
-check("POST /api/library/add", st == 200 and len(res["added"]) == 7 and not res["errors"], str(res.get("errors")))
+check("POST /api/library/add", st == 200 and len(res["added"]) == len(paths) and not res["errors"], str(res.get("errors")))
 
 books = json.loads(get("/api/library")[1])["books"]
 by_kind = {}
 for b in books:
     by_kind.setdefault(b["kind"], []).append(b)
-check("书库含 7 本书", len(books) == 7, str([b["title"] for b in books]))
+check("书库含全部样例", len(books) == len(paths), str([b["title"] for b in books]))
 
 # 2.1 隐私阅读：临时书籍可读，但不进入书架、不写进度
 library_file = _TESTDATA / "library.json"
@@ -96,7 +97,7 @@ private_id = str(private_res.get("book", {}).get("id") or "")
 private_info = json.loads(get(f"/api/book/{private_id}")[1]) if private_id else {}
 private_books = json.loads(get("/api/library")[1])["books"]
 check("隐私阅读临时打开", st == 200 and private_info.get("meta", {}).get("private") is True, str(private_res)[:120])
-check("隐私阅读不进入书架", len(private_books) == 7 and all(b["id"] != private_id for b in private_books))
+check("隐私阅读不进入书架", len(private_books) == len(paths) and all(b["id"] != private_id for b in private_books))
 if private_id:
     st, _ = post(f"/api/book/{private_id}/progress", {"chapter": 0, "page": 2, "pct": 0.8})
     check("隐私阅读不写进度", st == 200 and library_file.read_bytes() == before_private)
@@ -145,8 +146,14 @@ if switch_id:
     check("退出无痕后重回书架", st == 200 and any(b["id"] == switch_id for b in shelf2))
     check("退出无痕后恢复正常标记", live2.get("meta", {}).get("private") is False)
     post(f"/api/book/{switch_id}/progress", {"chapter": 2, "page": 1, "pct": 0.5})
+    st, fl = post("/api/flush", {})
+    check("显式 flush 接口", st == 200 and fl.get("ok") is True)
     after = json.loads(library_file.read_text("utf-8"))
     check("退出无痕后恢复保存进度", after["books"][switch_id]["progress"]["chapter"] == 2)
+
+    session_file = _TESTDATA / "session.json"
+    check("退出无痕后清理恢复会话",
+          session_file.exists() and not json.loads(session_file.read_text("utf-8")).get("pending"))
 
 # 3. GBK 小说
 novel = next((b for b in by_kind.get("txt", []) if b["fmt"] == "txt" and b["title"] == "雾港往事"), None)
@@ -204,6 +211,18 @@ for b in by_kind.get("comic", []):
     st, data, ctype = get(f"/api/book/{b['id']}/cover")
     check(f"漫画封面 {b['fmt']}", st == 200)
 
+# 7.1 PDF：按页渲染、大纲目录与封面
+pdf = next((b for b in by_kind.get("pdf", [])), None)
+if pdf:
+    check("pdf 页数", pdf["pages"] == 3, str(pdf.get("pages")))
+    pinfo = json.loads(get(f"/api/book/{pdf['id']}")[1])
+    check("pdf 大纲目录", len(pinfo["toc"]) == 3 and pinfo["toc"][0]["title"] == "第一章 概述",
+          str(pinfo["toc"])[:120])
+    st, data, ctype = get(f"/api/book/{pdf['id']}/page/0")
+    check("pdf 页面渲染", st == 200 and ctype == "image/png" and len(data) > 1000, str(st))
+    st, data, ctype = get(f"/api/book/{pdf['id']}/cover")
+    check("pdf 封面", st == 200 and ctype == "image/png")
+
 # 8. 进度与书签
 if novel:
     st, r = post(f"/api/book/{novel['id']}/progress", {"chapter": 2, "page": 3, "pct": 0.42})
@@ -248,6 +267,62 @@ check("旧版默认排版自动升级", migrated["size"] == 18 and migrated["wei
 settings_file.write_text(json.dumps({"theme": "paper", "size": 22, "lineHeight": 1.9, "width": 760, "para": 0.9}), "utf-8")
 custom = Ctx().settings
 check("旧版自定义排版保持不变", custom["size"] == 22 and custom["lineHeight"] == 1.9 and custom["width"] == 760)
+
+# 12. 无痕会话的崩溃恢复：强杀后重启不能把书弄丢
+import tempfile  # noqa: E402
+from app.library import Library  # noqa: E402
+
+with tempfile.TemporaryDirectory() as td:
+    os.environ["INKREAD_HOME"] = td
+    from app.config import data_dir
+
+    data_dir()
+    lib1 = Library()
+    added = lib1.add([str(samples / "notes.md")])["added"]
+    crash_id = added[0]["id"]
+    lib1.set_private(crash_id, True)
+    sf = Path(td) / "session.json"
+    check("无痕隐藏写入恢复会话",
+          sf.exists() and crash_id in json.loads(sf.read_text("utf-8")).get("pending", {}))
+    lib2 = Library()  # 模拟进程被强杀后重新启动
+    check("强杀重启后书自动回到书架", crash_id in lib2.data["books"])
+    check("恢复后不带旧进度", lib2.data["books"][crash_id]["progress"]["pct"] == 0.0)
+    lib1._stop.set()
+    lib2._stop.set()
+os.environ["INKREAD_HOME"] = str(_TESTDATA)
+
+# 13. 缓存占用统计与手动清空
+st, cs = get("/api/cache")[0], json.loads(get("/api/cache")[1])
+check("缓存占用统计", st == 200 and "parseBytes" in cs and cs["limit"] > 0, str(cs))
+st, cc = post("/api/cache/clear", {})
+check("清空解析缓存", st == 200 and "removed" in cc and "stats" in cc, str(cc))
+
+# 14. 跨书全文检索
+st, sr = get("/api/search/all?q=" + quote("航标灯"))[0], json.loads(get("/api/search/all?q=" + quote("航标灯"))[1])
+check("跨书检索命中小说正文", st == 200 and len(sr["results"]) >= 1, str(sr)[:160])
+st, raw_pdf_hit, _ = get("/api/search/all?q=" + quote("PDF 测试"))
+pdf_hits = json.loads(raw_pdf_hit)["results"]
+check("跨书检索覆盖 PDF 文字层", st == 200 and any("PDF" in r["chapterTitle"] or "PDF" in r["title"] for r in pdf_hits), str(pdf_hits)[:160])
+st, empty_hit, _ = get("/api/search/all?q=")
+check("空关键词返回空结果", st == 200 and json.loads(empty_hit)["results"] == [])
+
+# 15. 摘录：保存、持久化、导出、删除，且无痕阅读拒绝落盘
+st, ex = post("/api/excerpts", {"bid": novel["id"], "title": novel["title"],
+                                "chapter": "第1章", "text": "雾从江面漫上来"})
+check("保存摘录", st == 200 and len(ex["items"]) == 1, str(ex)[:120])
+eid = ex["items"][0]["id"]
+st, ex2 = get("/api/excerpts")[0], json.loads(get("/api/excerpts")[1])
+check("摘录持久化", st == 200 and len(ex2["items"]) == 1)
+st, exp = post("/api/excerpts/export", {})
+check("导出摘录 Markdown", st == 200 and exp.get("count") == 1
+      and Path(exp["path"]).is_file() and "雾从江面" in Path(exp["path"]).read_text("utf-8"), str(exp))
+st, ex3 = post("/api/excerpts/delete", {"id": eid})
+check("删除摘录", st == 200 and len(ex3["items"]) == 0)
+st, pr2 = post("/api/private/open", {"paths": [str(samples / "notes.md")]})
+deny_id = pr2["book"]["id"]
+st, denied = post("/api/excerpts", {"bid": deny_id, "text": "不该被保存"})
+check("无痕阅读拒绝保存摘录", st == 400, str(denied))
+post("/api/private/close", {"id": deny_id})
 
 print(f"\n===== {len(passed)} 通过, {len(failed)} 失败 =====")
 if failed:

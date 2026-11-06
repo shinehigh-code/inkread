@@ -1,9 +1,11 @@
 """书库：元数据、阅读进度、书签、封面缓存。"""
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -22,10 +24,20 @@ def _fresh_progress() -> dict:
 class Library:
     def __init__(self):
         self.file = data_dir() / "library.json"
+        self.session_file = data_dir() / "session.json"
         self.data = self._load()
         self.registry = Registry(cap=10)
         # 隐私阅读书籍只存在于当前进程内存中，不写入 library.json。
         self.private: dict[str, dict] = {}
+        # 进度是高频写入：只标脏，由后台线程定时 / 退出时统一落盘，
+        # 避免滚动阅读时反复全量序列化整个书库。
+        self._lock = threading.RLock()
+        self._dirty = False
+        self._stop = threading.Event()
+        self._flusher = threading.Thread(target=self._flush_loop, name="inkread-flush", daemon=True)
+        self._flusher.start()
+        atexit.register(self.flush)
+        self._restore_session()
 
     # ---------------- 持久化
     def _load(self) -> dict:
@@ -38,10 +50,85 @@ class Library:
                 pass
         return {"books": {}, "order": []}
 
-    def save(self):
+    def _write(self):
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False), "utf-8")
         tmp.replace(self.file)
+
+    def save(self):
+        """立即落盘：增删书、书签、无痕切换等低频操作用。"""
+        with self._lock:
+            self._write()
+            self._dirty = False
+
+    def mark_dirty(self):
+        with self._lock:
+            self._dirty = True
+
+    def flush(self):
+        """把累积的进度一次性写出；没有改动时什么都不做。"""
+        with self._lock:
+            if not self._dirty:
+                return
+            try:
+                self._write()
+                self._dirty = False
+            except OSError:
+                pass  # 后台线程/退出钩子里的写失败保留脏标记，下次再试
+
+    def _flush_loop(self):
+        while not self._stop.wait(2.0):
+            try:
+                self.flush()
+            except Exception:
+                pass
+
+    # ---------------- 无痕会话恢复
+    def _read_session(self) -> dict:
+        try:
+            d = json.loads(self.session_file.read_text("utf-8"))
+            if isinstance(d, dict) and isinstance(d.get("pending"), dict):
+                return d
+        except Exception:
+            pass
+        return {"pending": {}}
+
+    def _write_session(self, session: dict):
+        try:
+            tmp = self.session_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(session, ensure_ascii=False), "utf-8")
+            tmp.replace(self.session_file)
+        except Exception:
+            pass
+
+    def _restore_session(self):
+        """上次进程在无痕状态被强杀时，把临时移出书架的书重新入库。
+
+        只恢复原本就在书架里的书，进度保持空白；侧栏直接打开的临时文件不在此列。
+        """
+        session = self._read_session()
+        pending = session.get("pending") or {}
+        if not pending:
+            return
+        paths = [str(p) for p in pending.values() if p]
+        if paths:
+            try:
+                self.add(paths)
+            except Exception:
+                pass
+        self._write_session({"pending": {}})
+
+    def _remember_hidden(self, bid: str, path: str | None):
+        if not path:
+            return
+        session = self._read_session()
+        session.setdefault("pending", {})[bid] = path
+        self._write_session(session)
+
+    def _forget_hidden(self, bid: str):
+        session = self._read_session()
+        if session.get("pending", {}).pop(bid, None) is not None:
+            self._write_session(session)
 
     # ---------------- 增删
     def add(self, paths: list[str]) -> dict:
@@ -94,6 +181,7 @@ class Library:
         """在阅读界面里随时切换无痕模式，保持同一个书籍 id，不中断当前阅读。
 
         开启：从书架移除，抹掉磁盘上的进度/书签/封面/EPUB 解析缓存，只留内存中的临时句柄。
+        原本在书架里的书会记进 session.json，进程被强杀后下次启动自动恢复，不会永久消失。
         关闭：把临时句柄放回书架，恢复正常的进度与书签保存。
         """
         if enabled:
@@ -102,6 +190,7 @@ class Library:
                 return None
             self.registry.drop(bid)
             self._purge_cache(bid, meta.get("kind"))
+            self._remember_hidden(bid, meta.get("path"))
             clean = dict(meta)
             clean["private"] = True
             clean["progress"] = _fresh_progress()
@@ -121,6 +210,7 @@ class Library:
             return None
         # private 句柄关闭时会清掉自己的临时解析目录
         self.registry.drop(bid)
+        self._forget_hidden(bid)
         clean = dict(meta)
         clean["private"] = False
         clean["progress"] = _fresh_progress()
@@ -171,7 +261,7 @@ class Library:
             info = handle.meta()
             meta["title"] = (info.get("title") or "").strip() or meta["title"]
             meta["author"] = (info.get("author") or "").strip()
-            if kind == "comic":
+            if kind in ("comic", "pdf"):
                 meta["pages"] = handle.page_count()
             elif kind in ("txt", "md", "epub"):
                 meta["chapters"] = len(handle.toc())
@@ -190,7 +280,7 @@ class Library:
         data = None
         ctype = "application/octet-stream"
         try:
-            if meta["kind"] == "comic":
+            if meta["kind"] in ("comic", "pdf"):
                 data, ctype = handle.page(0)
             elif meta["kind"] == "epub":
                 got = handle.cover_bytes()
@@ -248,6 +338,7 @@ class Library:
         b = self.data["books"].get(bid)
         if b:
             b["last_read"] = time.time()
+            self.mark_dirty()
 
     def set_progress(self, bid: str, progress: dict):
         if bid in self.private:
@@ -270,7 +361,8 @@ class Library:
             "ts": time.time(),
         }
         b["last_read"] = time.time()
-        self.save()
+        # 高频位置变化只标脏，由后台线程合并成一次写盘
+        self.mark_dirty()
         return b["progress"]
 
     def add_bookmark(self, bid: str, bm: dict) -> list:

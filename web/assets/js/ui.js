@@ -172,6 +172,8 @@ export function toggleFullscreen() {
   return bridge('window_action', 'fullscreen').then(() => {
     _fullscreen = !_fullscreen;
     syncFullscreenUI();
+    // 记住全屏偏好，下次启动直接恢复（失败不影响本次切换）
+    api.saveSettings({ window: { fullscreen: _fullscreen } }).catch(() => {});
     return _fullscreen;
   }).catch(() => {
     toast('无法切换全屏');

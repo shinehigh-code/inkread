@@ -19,6 +19,14 @@ export const api = {
   settings: () => request('/api/settings'),
   saveSettings: (patch) => request('/api/settings', { method: 'POST', body: JSON.stringify(patch) }),
   translate: (text) => request('/api/translate', { method: 'POST', body: JSON.stringify({ text }) }),
+  cacheStats: () => request('/api/cache'),
+  cacheClear: () => request('/api/cache/clear', { method: 'POST', body: JSON.stringify({}) }),
+  flush: () => request('/api/flush', { method: 'POST', body: JSON.stringify({}) }),
+  searchAll: (q) => request(`/api/search/all?q=${encodeURIComponent(q)}`),
+  excerpts: () => request('/api/excerpts'),
+  addExcerpt: (item) => request('/api/excerpts', { method: 'POST', body: JSON.stringify(item) }),
+  delExcerpt: (id) => request('/api/excerpts/delete', { method: 'POST', body: JSON.stringify({ id }) }),
+  exportExcerpts: () => request('/api/excerpts/export', { method: 'POST', body: JSON.stringify({}) }),
 
   library: (sort = 'recent', q = '') =>
     request(`/api/library?sort=${encodeURIComponent(sort)}&q=${encodeURIComponent(q)}`),

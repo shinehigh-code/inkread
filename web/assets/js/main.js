@@ -1,6 +1,6 @@
 // 应用外壳：标题栏 / 侧栏 / 路由 / 全局事件 / 设置页
 import { api, bridge } from './api.js';
-import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES,
+import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES, fmtSize,
   toggleFullscreen, syncFullscreenUI, probeFullscreen, isFullscreen } from './ui.js';
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
@@ -67,7 +67,9 @@ function route() {
   syncFullscreenUI(); // 阅读器重新挂载后，全屏按钮图标要接着之前的状态
 }
 
-async function openReader(id) {
+async function openReader(arg) {
+  // 全库检索结果会带 ?ch=N，直接跳到命中的那一章/那一页
+  const [id, query] = String(arg).split('?');
   let info;
   try {
     info = await api.book(id);
@@ -76,10 +78,20 @@ async function openReader(id) {
     location.hash = '#/library';
     return;
   }
-  const View = info.meta.kind === 'comic' ? ComicReader : TextReader;
+  // PDF 与漫画都是按页渲染，共用 ComicReader；PDF 额外带大纲目录
+  const View = (info.meta.kind === 'comic' || info.meta.kind === 'pdf') ? ComicReader : TextReader;
   const v = new View(app, info);
   state.currentView = v;
   v.mount();
+  const ch = new URLSearchParams(query || '').get('ch');
+  if (ch !== null) {
+    const n = Number(ch);
+    if (Number.isFinite(n) && n >= 0) {
+      // TextReader 的 mount 是异步加载章节，重复调用会排队而不丢操作
+      if (typeof v.loadChapter === 'function') v.loadChapter(n, 0);
+      else if (typeof v.go === 'function') v.go(n);
+    }
+  }
   document.body.classList.add('has-reader');
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   syncFullscreenUI(); // 阅读器是异步挂载的，这里再同步一次全屏按钮状态
@@ -335,10 +347,30 @@ class SettingsView {
         </div>
 
         <div class="set-card">
+          <h3>${icon('folder', 16)}本地缓存</h3>
+          <div class="set-line"><div class="sl-label">解析缓存<div class="sl-desc">EPUB 与 7z 的临时解压目录，需要时会自动重建；封面不清除</div></div>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="val" id="cache-size" style="font-size:12px;color:var(--text-3);white-space:nowrap">读取中…</span>
+              <button class="btn" data-act="cache-clear">清空</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-card">
+          <h3>${icon('bookmark', 16)}我的摘录</h3>
+          <div class="set-line"><div class="sl-label">摘录<div class="sl-desc">阅读时选中文字点「存摘录」，只保存在本机；无痕阅读不会记录</div></div>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="val" id="excerpt-count" style="font-size:12px;color:var(--text-3);white-space:nowrap">读取中…</span>
+              <button class="btn" data-act="export-excerpts">导出 Markdown</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-card">
           <h3>${icon('sliders', 16)}关于</h3>
           <div class="about-line">
-            <b>墨读 InkRead</b> 1.2.0 · 本地电子书与漫画阅读器<br>
-            支持格式：TXT / Markdown / EPUB / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
+            <b>墨读 InkRead</b> 1.3.0 · 本地电子书与漫画阅读器<br>
+            支持格式：TXT / Markdown / EPUB / PDF / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
             阅读数据保存在本机，软件不发起任何网络请求，不收集任何信息。
           </div>
           <div style="margin-top:16px;display:flex;gap:8px">
@@ -346,10 +378,39 @@ class SettingsView {
           </div>
         </div>
       </div>`;
+    this.loadCacheStats();
+    this.loadExcerptCount();
+  }
+
+  loadCacheStats() {
+    api.cacheStats().then((s) => {
+      const el = app.main.querySelector('#cache-size');
+      if (el) el.textContent = `${fmtSize(s.parseBytes)} · ${s.parseDirs} 个目录`;
+    }).catch(() => {
+      const el = app.main.querySelector('#cache-size');
+      if (el) el.textContent = '读取失败';
+    });
+  }
+
+  loadExcerptCount() {
+    api.excerpts().then((d) => {
+      const el = app.main.querySelector('#excerpt-count');
+      if (el) el.textContent = `${d.items.length} 条`;
+    }).catch(() => {});
   }
 
   onAction(name, el) {
-    if (name === 'theme') {
+    if (name === 'cache-clear') {
+      api.cacheClear().then((res) => {
+        const sizeEl = app.main.querySelector('#cache-size');
+        if (sizeEl) sizeEl.textContent = `${fmtSize(res.stats.parseBytes)} · ${res.stats.parseDirs} 个目录`;
+        toast(`已清空 ${res.removed} 个解析缓存目录`);
+      }).catch((e) => toast(e.message || '清空缓存失败'));
+    } else if (name === 'export-excerpts') {
+      api.exportExcerpts().then((res) => {
+        toast(res.count ? `已导出 ${res.count} 条摘录到数据目录` : '还没有摘录', 3200);
+      }).catch((e) => toast(e.message || '导出失败'));
+    } else if (name === 'theme') {
       const t = el.dataset.t;
       patchSettings({ theme: t });
       app.main.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.t === t));

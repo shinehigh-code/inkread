@@ -21,6 +21,11 @@ SW_MINIMIZE = 6
 SW_RESTORE = 9
 WM_CLOSE = 0x0010
 SPI_GETWORKAREA = 0x0030
+# 虚拟桌面（所有显示器拼起来的总范围），用来判断一个坐标到底还看不看得见
+SM_XVIRTUALSCREEN = 76
+SM_YVIRTUALSCREEN = 77
+SM_CXVIRTUALSCREEN = 78
+SM_CYVIRTUALSCREEN = 79
 
 _prev: dict | None = None
 _hwnd_cache = 0
@@ -91,6 +96,26 @@ def work_area() -> dict:
     if not user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(r), 0):
         return {"x": 0, "y": 0, "w": 1920, "h": 1080}
     return {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top}
+
+
+def virtual_screen() -> dict:
+    """所有显示器合起来的总范围（含副屏、负坐标）。"""
+    return {
+        "x": user32.GetSystemMetrics(SM_XVIRTUALSCREEN),
+        "y": user32.GetSystemMetrics(SM_YVIRTUALSCREEN),
+        "w": user32.GetSystemMetrics(SM_CXVIRTUALSCREEN),
+        "h": user32.GetSystemMetrics(SM_CYVIRTUALSCREEN),
+    }
+
+
+def is_minimized() -> bool:
+    """窗口是否处于最小化状态。
+
+    最小化时 GetWindowRect 回报的是 159x27 加 (-32000, -32000)，
+    这组数字绝不能当成真实几何存进设置，否则下次启动窗口就在屏幕外。
+    """
+    h = hwnd()
+    return bool(h and user32.IsIconic(h))
 
 
 def set_bounds(x: int, y: int, w: int, h: int) -> None:

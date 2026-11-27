@@ -38,6 +38,60 @@ def _instance_file() -> Path:
     return config.data_dir() / "instance.json"
 
 
+# 窗口最小尺寸，与 create_window 的 min_size 保持一致
+MIN_W, MIN_H = 960, 600
+DEFAULT_W, DEFAULT_H = 1180, 780
+
+
+def _as_int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_geometry(raw) -> dict:
+    """过滤掉不可信的窗口尺寸与位置。
+
+    Windows 对最小化窗口回报 159x27 加 (-32000, -32000)。这组数字一旦被
+    存进 settings.json，下次启动 create_window 就会照它摆窗口 —— 屏幕外、
+    小到看不见，用户看到的现象是「双击了，但界面不出来」。
+
+    所以读的时候必须验一遍：尺寸不能小于最小尺寸，位置必须落在虚拟桌面里
+    且标题栏抓得住。尺寸不合法就直接换成默认值（内存里始终是合法值，
+    避免「跳过保存」时又把坏数据原样写回去）；位置不合法就丢掉，交给系统。
+    """
+    cfg = dict(raw or {})
+    from app.log import log
+
+    w, h = _as_int(cfg.get("w")), _as_int(cfg.get("h"))
+    if not w or not h or w < MIN_W or h < MIN_H:
+        if w or h:
+            log(f"窗口尺寸 {w}x{h} 不可用（小于 {MIN_W}x{MIN_H}），改用默认 {DEFAULT_W}x{DEFAULT_H}")
+        cfg["w"], cfg["h"] = DEFAULT_W, DEFAULT_H
+
+    px, py = _as_int(cfg.get("px")), _as_int(cfg.get("py"))
+    if px is None or py is None:
+        cfg.pop("px", None)
+        cfg.pop("py", None)
+    else:
+        try:
+            from app import win32
+
+            vs = win32.virtual_screen()
+        except Exception:
+            vs = {"x": 0, "y": 0, "w": 1920, "h": 1080}
+        left, top = vs["x"], vs["y"]
+        right, bottom = vs["x"] + vs["w"], vs["y"] + vs["h"]
+        # 标题栏纵向要留 40px、横向留 120px，否则用户抓不到窗口也拖不回来
+        if not (left <= px <= right - 120 and top <= py <= bottom - 40):
+            log(f"窗口位置 ({px}, {py}) 在屏幕外，改用系统默认位置")
+            cfg.pop("px", None)
+            cfg.pop("py", None)
+
+    return cfg
+
+
 def _try_handoff(paths: list[str]) -> bool:
     """若已有窗口在运行，就把路径交给它打开并返回 True（本进程随后退出）。
 
@@ -180,7 +234,13 @@ def main():
         from app.diag import start as start_diag
 
         start_diag()
-    win_cfg = httpd.ctx.settings.get("window") or {}
+    win_cfg = _resolve_geometry(httpd.ctx.settings.get("window"))
+    # 校正结果立刻写回并落盘：磁盘上若留着最小化时写下的假坐标，
+    # 只「跳过保存」是清不掉的，异常退出后下次还会读到。
+    if win_cfg != (httpd.ctx.settings.get("window") or {}):
+        httpd.ctx.settings["window"] = dict(win_cfg)
+        httpd.ctx.save_settings()
+        log("窗口几何已校正并写回设置")
 
     # 窗口的拖动、缩放、最小化、最大化、关闭全部交给 Windows 原生标题栏与边框。
     # 不再注册网页内拖动区：pywebview 的拖动脚本把 clientX 与 screenX 相减当作位移，
@@ -206,13 +266,13 @@ def main():
         js_api=api,
         frameless=False,
         easy_drag=False,
-        width=int(win_cfg.get("w", 1180)),
-        height=int(win_cfg.get("h", 780)),
+        width=int(win_cfg.get("w", DEFAULT_W)),
+        height=int(win_cfg.get("h", DEFAULT_H)),
         # px/py 是 Win32 物理像素，交给 create_window 的 x/y；w/h 仍是逻辑像素
         x=int(win_cfg["px"]) if win_cfg.get("px") is not None else None,
         y=int(win_cfg["py"]) if win_cfg.get("py") is not None else None,
         fullscreen=bool(win_cfg.get("fullscreen")),
-        min_size=(960, 600),
+        min_size=(MIN_W, MIN_H),
     )
     # 记到模块级（不是 JsApi 属性），供原生对话框使用
     from app import api as api_module
@@ -261,10 +321,15 @@ def main():
             if not win.get("fullscreen"):
                 from app import win32 as _w
 
-                b = _w.bounds()
-                win["w"], win["h"] = int(window.width), int(window.height)
-                if b.get("w"):
-                    win["px"], win["py"] = b["x"], b["y"]
+                # 最小化时 GetWindowRect 给的是 159x27 / (-32000, -32000)，
+                # 存下去下次启动窗口就跑到屏幕外。这时只留原来的几何不动。
+                if _w.is_minimized():
+                    log("窗口处于最小化状态，跳过保存尺寸与位置")
+                else:
+                    b = _w.bounds()
+                    win["w"], win["h"] = int(window.width), int(window.height)
+                    if b.get("w"):
+                        win["px"], win["py"] = b["x"], b["y"]
             httpd.ctx.settings["window"] = win
             httpd.ctx.save_settings()
             log("窗口已关闭，尺寸、位置与全屏状态已保存")

@@ -383,6 +383,23 @@ post("/api/private/close", {"id": pv2["book"]["id"]})
 post("/api/library/remove", {"id": new_id})
 post("/api/library/remove", {"id": gbk_id})
 
+# 窗口几何：最小化时 Windows 回报 159x27 / (-32000,-32000)，存进设置会让
+# 下次启动的窗口跑到屏幕外，表现为「双击了但界面不出来」。读回来必须过滤掉。
+import main  # noqa: E402
+
+_poisoned = main._resolve_geometry({"w": 159, "h": 27, "fullscreen": False, "px": -32000, "py": -32000})
+check("最小化时写入的窗口尺寸被换成默认值",
+      _poisoned.get("w") == main.DEFAULT_W and _poisoned.get("h") == main.DEFAULT_H,
+      str(_poisoned))
+check("屏幕外的窗口位置被丢弃", "px" not in _poisoned and "py" not in _poisoned, str(_poisoned))
+check("坏几何仍保留全屏偏好", _poisoned.get("fullscreen") is False, str(_poisoned))
+_good = main._resolve_geometry({"w": 1180, "h": 780, "px": 200, "py": 120})
+check("正常窗口几何原样保留",
+      _good.get("w") == 1180 and _good.get("px") == 200 and _good.get("py") == 120, str(_good))
+_off = main._resolve_geometry({"w": 1180, "h": 780, "px": 9000, "py": 300})
+check("尺寸合法但位置出屏时只丢位置",
+      _off.get("w") == 1180 and "px" not in _off, str(_off))
+
 print(f"\n===== {len(passed)} 通过, {len(failed)} 失败 =====")
 if failed:
     print("失败项：", failed)

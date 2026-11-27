@@ -322,7 +322,7 @@ class SettingsView {
         <div class="set-card">
           <h3>${icon('sliders', 16)}关于</h3>
           <div class="about-line">
-            <b>墨读 InkRead</b> 1.5.2 · 本地电子书与漫画阅读器<br>
+            <b>墨读 InkRead</b> 1.5.3 · 本地电子书与漫画阅读器<br>
             支持格式：TXT / Markdown / EPUB / PDF / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
             阅读数据保存在本机，软件不发起任何网络请求，不收集任何信息。
           </div>

@@ -247,8 +247,8 @@ class SettingsView {
           </div>
           <div class="set-line"><div class="sl-label">阅读方式<div class="sl-desc">翻页为左右分栏，滚动为长页</div></div>
             <div class="seg" id="set-mode">
-              <button data-v="page" class="${s.mode === 'page' ? 'on' : ''}">翻页</button>
-              <button data-v="scroll" class="${s.mode === 'scroll' ? 'on' : ''}">滚动</button>
+              <button data-act="seg" data-v="page" class="${s.mode === 'page' ? 'on' : ''}">翻页</button>
+              <button data-act="seg" data-v="scroll" class="${s.mode === 'scroll' ? 'on' : ''}">滚动</button>
             </div>
           </div>
         </div>
@@ -272,14 +272,14 @@ class SettingsView {
           </div>
           <div class="set-line"><div class="sl-label">单双页</div>
             <div class="seg" id="set-spread">
-              <button data-v="single" class="${s.comic.spread === 'single' ? 'on' : ''}">单页</button>
-              <button data-v="double" class="${s.comic.spread === 'double' ? 'on' : ''}">双页</button>
+              <button data-act="seg" data-v="single" class="${s.comic.spread === 'single' ? 'on' : ''}">单页</button>
+              <button data-act="seg" data-v="double" class="${s.comic.spread === 'double' ? 'on' : ''}">双页</button>
             </div>
           </div>
           <div class="set-line"><div class="sl-label">阅读方向<div class="sl-desc">日系漫画选从右到左</div></div>
             <div class="seg" id="set-dir">
-              <button data-v="ltr" class="${s.comic.dir === 'ltr' ? 'on' : ''}>左 → 右</button>
-              <button data-v="rtl" class="${s.comic.dir === 'rtl' ? 'on' : ''}>右 → 左</button>
+              <button data-act="seg" data-v="ltr" class="${s.comic.dir === 'ltr' ? 'on' : ''}">左 → 右</button>
+              <button data-act="seg" data-v="rtl" class="${s.comic.dir === 'rtl' ? 'on' : ''}">右 → 左</button>
             </div>
           </div>
         </div>
@@ -290,6 +290,16 @@ class SettingsView {
             <div style="display:flex;align-items:center;gap:10px">
               <span class="val" id="cache-size" style="font-size:12px;color:var(--text-3);white-space:nowrap">读取中…</span>
               <button class="btn" data-act="cache-clear">清空</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="set-card">
+          <h3>${icon('sliders', 16)}性能</h3>
+          <div class="set-line"><div class="sl-label">硬件加速<div class="sl-desc">关闭后常驻内存约少 60 MB，滚动与大幅面 PDF 翻页可能略慢；重启应用后生效</div></div>
+            <div class="seg" id="set-gpu">
+              <button data-act="seg" data-v="on" class="${(s.gpu || 'on') === 'on' ? 'on' : ''}">开启</button>
+              <button data-act="seg" data-v="off" class="${s.gpu === 'off' ? 'on' : ''}">关闭</button>
             </div>
           </div>
         </div>
@@ -356,7 +366,7 @@ class SettingsView {
       bridge('open_data_dir').then((d) => toast('数据目录：' + d, 3000)).catch(() => toast('无法打开数据目录'));
     } else if (el.dataset.v && el.parentElement?.id) {
       const seg = el.parentElement.id;
-      const key = { 'set-mode': 'mode', 'set-spread': 'comic.spread', 'set-dir': 'comic.dir' }[seg];
+      const key = { 'set-mode': 'mode', 'set-spread': 'comic.spread', 'set-dir': 'comic.dir', 'set-gpu': 'gpu' }[seg];
       if (key) {
         el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
         if (key.startsWith('comic.')) {
@@ -364,6 +374,7 @@ class SettingsView {
           patchSettings(patch);
         } else {
           patchSettings({ [key]: el.dataset.v });
+          if (key === 'gpu') toast('重启应用后生效', 2600);
         }
       }
     }

@@ -350,6 +350,31 @@ try {
   ok('设置页缓存与摘录控件齐全', t5.cache && t5.excerpt && t5.exportBtn, JSON.stringify(t5));
   ok('缓存占用已读出', !!t5.cacheText && !t5.cacheText.includes('读取中'), t5.cacheText);
 
+  // 回归：设置页的分段控件曾经漏写 data-act（点击不生效），
+  // 且阅读方向那一行的 class 少一个引号，把后续卡片挤出了文档流。
+  const t5b = await evalJs(cdp, sid, `(async () => {
+    const seg = document.getElementById('set-gpu');
+    const btns = seg ? [...seg.querySelectorAll('button')] : [];
+    if (!btns.length) return { found: false };
+    btns[1].click();                       // 关闭硬件加速
+    await new Promise((r) => setTimeout(r, 700));
+    const after = await (await fetch('/api/settings')).json();
+    btns[0].click();                       // 还原，避免影响后续用例
+    await new Promise((r) => setTimeout(r, 500));
+    const modeSeg = document.getElementById('set-mode');
+    const modeBtns = modeSeg ? [...modeSeg.querySelectorAll('button')] : [];
+    modeBtns[1]?.click();                  // 切到滚动
+    await new Promise((r) => setTimeout(r, 700));
+    const after2 = await (await fetch('/api/settings')).json();
+    modeBtns[0]?.click();                  // 还原成翻页
+    await new Promise((r) => setTimeout(r, 500));
+    const cards = [...document.querySelectorAll('.set-card')];
+    const overflow = cards.some((c) => c.getBoundingClientRect().right > document.documentElement.clientWidth + 1);
+    return { found: true, gpuOff: after.gpu === 'off', modeScroll: after2.mode === 'scroll', cards: cards.length, overflow };
+  })()`);
+  ok('分段控件点击能写入设置', t5b.found && t5b.gpuOff && t5b.modeScroll, JSON.stringify(t5b));
+  ok('设置卡片没有溢出视口', t5b.found && !t5b.overflow, JSON.stringify(t5b));
+
   await goto('#/library', "!!document.querySelector('[data-act=\"search-all\"]')");
   const t6 = await evalJs(cdp, sid, `(async () => {
     document.getElementById('libq').value = '航标灯';

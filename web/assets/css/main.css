@@ -584,7 +584,8 @@ body.has-reader .shell { display: none; }
 .set-card h3 .ic { color: var(--accent); }
 .set-card h3 .ic svg { width: 16px; height: 16px; }
 .set-line { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; }
-.set-line .sl-label { font-size: 13px; flex: 1; }
+/* min-width 必须有：右侧分段控件不可压缩，不给标签留下限时中文会被压成一字一行 */
+.set-line .sl-label { font-size: 13px; flex: 1; min-width: 168px; }
 .set-line .sl-desc { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 .set-line .sel { width: 170px; }
 .about-line { font-size: 12.5px; color: var(--text-2); line-height: 2; }

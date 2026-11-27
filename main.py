@@ -164,6 +164,17 @@ def main():
 
     import webview
 
+    # 低内存模式：给 WebView2 追加 --disable-gpu，关掉硬件加速。
+    # 必须在启动 WebView2 环境之前写进环境变量，运行中改设置不会即时生效，
+    # 所以界面上标注了「重启后生效」。
+    # 注意这里只能追加：本函数开头已用 setdefault 写了 --disable-features=...，
+    # 若改用「为空才设置」的判断，会把既有的窗口遮挡参数一起丢掉（也永远进不来）。
+    if (httpd.ctx.settings.get("gpu") or "on") == "off":
+        extra = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+        if "--disable-gpu" not in extra:
+            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (extra + " --disable-gpu").strip()
+            log("已按设置关闭硬件加速（低内存模式）")
+
     gui = os.environ.get("INKREAD_GUI") or None
     if os.environ.get("INKREAD_DIAG"):
         from app.diag import start as start_diag

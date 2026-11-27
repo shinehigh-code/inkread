@@ -33,6 +33,9 @@ DEFAULT_SETTINGS = {
     "para": 0.8,
     "mode": "page",
     "convert": "none",
+    # 硬件加速默认开启。设为 "off" 时启动阶段给 WebView2 加 --disable-gpu，
+    # 实测常驻私有内存从约 265 MiB 降到 199 MiB，代价是改用软件合成。
+    "gpu": "on",
     "comic": {"fit": "fit-height", "spread": "single", "dir": "ltr"},
     "tts": {"voice": "", "rate": 1.0, "pitch": 1.0, "volume": 1.0},
 }

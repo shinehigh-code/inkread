@@ -1,5 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="4" y="4" width="56" height="56" rx="13" fill="#3D5A80"/>
-  <rect x="11" y="11" width="42" height="42" rx="8" fill="none" stroke="#EDE9DF" stroke-width="2.4" opacity=".85"/>
-  <text x="32" y="42" text-anchor="middle" font-family="Songti SC, SimSun, serif" font-size="30" fill="#F4F1E8">墨</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E3454"/>
+      <stop offset=".55" stop-color="#142440"/>
+      <stop offset="1" stop-color="#101C33"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="23" fill="url(#ink)"/>
+  <path d="M25 76 L25 33 Q25 25 32 29.5 Q41 36 50 47 Q59 36 68 29.5 Q75 25 75 33 L75 76"
+        fill="none" stroke="#F4F1E8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

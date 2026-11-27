@@ -400,6 +400,47 @@ _off = main._resolve_geometry({"w": 1180, "h": 780, "px": 9000, "py": 300})
 check("尺寸合法但位置出屏时只丢位置",
       _off.get("w") == 1180 and "px" not in _off, str(_off))
 
+# 异常退出留下的 _MEI 解压目录：只删「属于墨读 + 够旧 + 没人锁」的
+import time as _time  # noqa: E402
+
+from app.cleanup import sweep_stale_runtime  # noqa: E402
+
+_fake_tmp = _TESTDATA / "fake_temp"
+_fake_tmp.mkdir(parents=True, exist_ok=True)
+
+
+def _make_mei(name: str, ours: bool, age: float):
+    d = _fake_tmp / name
+    d.mkdir(parents=True, exist_ok=True)
+    if ours:
+        (d / "web" / "assets" / "js").mkdir(parents=True, exist_ok=True)
+        (d / "web" / "assets" / "js" / "main.js").write_text("//", "utf-8")
+    (d / "python313.dll").write_text("x", "utf-8")
+    ts = _time.time() - age
+    os.utime(d, (ts, ts))  # 必须在写完子文件之后设，否则会被刷新
+    return d
+
+
+_old = _make_mei("_MEI_test_old", True, 7200)
+_fresh = _make_mei("_MEI_test_fresh", True, 10)
+_other = _make_mei("_MEI_test_other", False, 7200)
+_self = _make_mei("_MEI_test_self", True, 7200)
+
+# 只有 web/assets 目录、没有 main.js 的，不能当成墨读（别的 pywebview 应用长这样）
+_look = _fake_tmp / "_MEI_test_lookalike"
+(_look / "web" / "assets").mkdir(parents=True, exist_ok=True)
+(_look / "python313.dll").write_text("x", "utf-8")
+_look_ts = _time.time() - 7200
+os.utime(_look, (_look_ts, _look_ts))
+
+_res = sweep_stale_runtime(root=str(_fake_tmp), min_age=300, skip=(str(_self),))
+check("陈旧且属于墨读的临时目录被清掉", not _old.exists(), str(_old))
+check("刚解压的目录不动", _fresh.exists(), str(_fresh))
+check("不属于墨读的目录不动", _other.exists(), str(_other))
+check("当前进程自己的目录不动", _self.exists(), str(_self))
+check("只有 web/assets 但没 main.js 的不算墨读", _look.exists(), str(_look))
+check("清理返回删除数量", _res["removed"] == 1 and _res["freed"] > 0, str(_res))
+
 print(f"\n===== {len(passed)} 通过, {len(failed)} 失败 =====")
 if failed:
     print("失败项：", failed)

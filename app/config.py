@@ -10,7 +10,7 @@ from pathlib import Path
 
 APP_ID = "InkRead"
 APP_NAME = "墨读"
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 
 # 网页内不注册任何拖动区：窗口拖动与缩放由系统标题栏和窗口边框负责。
 # 这个选择器必须匹配不到页面元素；留空字符串会让 querySelectorAll 抛异常，

@@ -337,7 +337,26 @@ def main():
             log(f"保存窗口状态失败：{e}")
         _clear_instance()
 
+    def _sweep_temp():
+        """收拾上次异常退出的残局：没有它就没人删 _MEI，一次留 69 MB。"""
+        try:
+            from app.cleanup import sweep_stale_runtime
+
+            res = sweep_stale_runtime()
+            if res["removed"]:
+                log("已清理 %d 个上次异常退出留下的临时目录，释放约 %.0f MB"
+                    % (res["removed"], res["freed"] / 1e6))
+        except Exception as e:
+            log(f"清理临时目录失败（不影响使用）：{e}")
+
     window.events.closing += _save_window_state
+    # 只在打包态清理：开发态没有 _MEI，跑了也是空转。
+    # 放后台线程，几十个目录上千文件，同步跑会把启动拖慢十几秒。
+    if getattr(sys, "frozen", False):
+        import threading as _threading
+
+        _threading.Thread(target=_sweep_temp, daemon=True).start()
+
     log(f"开始创建窗口（后端 {gui or '自动'}）")
     webview.start(debug=debug, gui=gui)
     _clear_instance()

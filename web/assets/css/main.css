@@ -60,26 +60,30 @@ html[data-theme="dark"] {
   --modal-bg: #1B2027;
 }
 
-/* 尊贵：墨黑底、旧金交互、朱印红标记。
-   金色只走字与线，不铺大面积；红只做标记与印章，主色仍是黑。 */
+/* 丹阙：棕黑底、旧金交互、朱印红标记。
+   金色只走字与线，不铺大面积；红只做标记与印章，主色仍是黑。
+   底色不用纯黑——纯黑配上暖调亮字会让人眼在极亮与极暗之间来回适应，
+   字也容易发虚。这里把底抬成带一点棕的黑，文字的暖调几乎去掉、只留象牙感：
+   暖意交给背景，字反而干净，长时间读不累。 */
 html[data-theme="royal"] {
   color-scheme: dark;
-  --bg: #0B0A09; --surface: #131110; --surface-2: #181514; --surface-3: #201C1A;
-  --text: #DCD5C8; --text-2: #948B7C; --text-3: #635B4F;
-  --line: #242019; --line-2: #322C22;
-  --accent: #B08D4F; --accent-2: #C9A768; --accent-soft: #241C10; --on-accent: #100D08;
-  --read-bg: #0E0C0A; --read-text: #D6CEC0;
-  --mark: #5A2018;
-  --danger: #C2564A; --danger-solid: #8E2F2C;
-  --danger-soft: #2A1411; --danger-line: #4A221C;
+  --bg: #17130F; --surface: #1E1914; --surface-2: #25201A; --surface-3: #2E2821;
+  --text: #D3CDC1; --text-2: #A79E90; --text-3: #8E8475;
+  --line: #2C261F; --line-2: #3B342B;
+  --accent: #C8A66A; --accent-2: #DBB97F; --accent-soft: #2B2216; --on-accent: #100D08;
+  /* 阅读区比界面再亮一档，像一张深色纸面，而不是把字直接贴在纯黑上 */
+  --read-bg: #1B1712; --read-text: #D3CDC1;
+  --mark: #5E231A;
+  --danger: #D07468; --danger-solid: #8E3D34;
+  --danger-soft: #2E1714; --danger-line: #4E2620;
   --scrim: rgba(0, 0, 0, .64);
   --cover-border: rgba(255, 255, 255, .07);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, .5);
-  --shadow-2: 0 16px 40px rgba(0, 0, 0, .7), 0 2px 8px rgba(0, 0, 0, .5);
-  --chrome-bg: rgba(19, 17, 16, .93);
-  --modal-bg: #1A1512;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .42);
+  --shadow-2: 0 16px 40px rgba(0, 0, 0, .62), 0 2px 8px rgba(0, 0, 0, .44);
+  --chrome-bg: rgba(30, 25, 20, .93);
+  --modal-bg: #241F19;
   /* 实心按钮比字色再压一档，亮金铺大面积容易显得轻浮 */
-  --accent-solid: #94743A; --accent-solid-2: #A2813F;
+  --accent-solid: #9C7A3C; --accent-solid-2: #AB8843;
 }
 html[data-theme="royal"] .fmt-badge { background: rgba(142, 47, 44, .92); }
 
@@ -232,6 +236,7 @@ kbd {
 .book .cover.gen { display: flex; flex-direction: column; justify-content: center; padding: 18px 14px 16px 20px; }
 /* 生成封面给一层极淡的斜向明暗，避免整块纯色显得平 */
 .book .cover.gen, .cc-cover, .lr-cover { background-image: linear-gradient(158deg, rgba(255,255,255,.09), rgba(0,0,0,.2)); }
+
 .book .cover.gen::after {
   content: ""; position: absolute; inset: 7px; border: 1px solid rgba(255,255,255,.32); border-radius: 2px; pointer-events: none;
 }
@@ -540,7 +545,7 @@ body.has-reader .shell { display: none; }
 .prev.auto { background: linear-gradient(135deg, #FAFBFC 0 50%, #14181D 50% 100%); }
 .prev.light { background: linear-gradient(135deg, #FFFFFF 0 50%, #2C4468 50% 100%); }
 .prev.dark { background: linear-gradient(135deg, #14181D 0 50%, #87A6C9 50% 100%); }
-.prev.royal { background: linear-gradient(135deg, #131110 0 45%, #B08D4F 45% 72%, #8E2F2C 72% 100%); }
+.prev.royal { background: linear-gradient(135deg, #1E1914 0 45%, #C8A66A 45% 72%, #8E2F2C 72% 100%); }
 /* 阅读设置浮层只有 330px 宽，四个选项排成两列两行，比 3+1 更整齐 */
 .pop .theme-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pop .theme-opt { padding: 5px 9px 5px 5px; font-size: 11.5px; }
@@ -637,7 +642,20 @@ body.has-reader .shell { display: none; }
 .set-line .sel { width: 170px; }
 /* 设置页的滑块沿用浏览器原生外观，但轨道/滑块跟随强调色，
    否则暗色主题下会留下一条系统蓝，和整套色板完全冲突。 */
-.set-card input[type="range"] { accent-color: var(--accent); }
+/* 设置页滑块与阅读器底部统一：深色轨道 + 金色滑块。
+   直接用 accent-color 的话，未填充的那段轨道会取系统的浅灰，
+   压在棕黑底上格外突兀。 */
+.set-card input[type="range"] {
+  -webkit-appearance: none; appearance: none; flex: 1;
+  height: 4px; border-radius: 2px; background: var(--line-2); cursor: pointer;
+}
+.set-card input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--surface); box-shadow: var(--shadow-1);
+}
+.set-card input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 /* 主题选项四张卡横排放不下一行时，标签单独占一行更像分区而不是被挤断 */
 .set-line.theme-line { display: block; padding: var(--sp-3) 0 var(--sp-2); }
 .set-line.theme-line .sl-label { margin-bottom: 10px; }

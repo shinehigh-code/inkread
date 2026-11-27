@@ -410,6 +410,43 @@ try {
   ok('随光按系统亮暗解析', t5c.autoOn === (t5c.sysDark ? 'dark' : 'light') && t5c.savedAuto === 'auto', JSON.stringify(t5c));
   ok('切回亮色后底色恢复', t5c.backLight === 'light', t5c.backLight);
 
+  // 丹阙最容易走偏的一点：深底配暖黄字会发虚，纯黑配亮字又太刺眼。
+  // 这里直接把 --read-text / --read-bg 取出来算对比度，锁在舒适区里。
+  const t5d = await evalJs(cdp, sid, `(async () => {
+    const b = [...document.querySelectorAll('.theme-opt')].find((x) => x.dataset.t === 'royal');
+    b && b.click();
+    await new Promise((r) => setTimeout(r, 700));
+    const cs = getComputedStyle(document.documentElement);
+    const get = (n) => cs.getPropertyValue(n).trim();
+    const lum = (hex) => {
+      const h = hex.replace('#', '');
+      const v = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+        .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+      return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    };
+    const cr = (a, c) => {
+      const la = lum(a), lc = lum(c);
+      return Math.round(((Math.max(la, lc) + 0.05) / (Math.min(la, lc) + 0.05)) * 100) / 100;
+    };
+    const out = {
+      read: cr(get('--read-text'), get('--read-bg')),
+      body: cr(get('--text'), get('--surface')),
+      minor: cr(get('--text-3'), get('--surface')),
+      gold: cr(get('--accent'), get('--surface')),
+      bg: get('--bg'),
+    };
+    await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: 'light' }) });
+    const light = [...document.querySelectorAll('.theme-opt')].find((x) => x.dataset.t === 'light');
+    light && light.click();
+    await new Promise((r) => setTimeout(r, 400));
+    return out;
+  })()`);
+  ok('丹阙正文对比落在舒适区', t5d.read >= 9 && t5d.read <= 12.5, JSON.stringify(t5d));
+  ok('丹阙背景不是纯黑', /^#(1|2)/i.test(t5d.bg), t5d.bg);
+  ok('丹阙三级小字达标', t5d.minor >= 4.5, String(t5d.minor));
+  ok('丹阙金色文字达标', t5d.gold >= 6.5, String(t5d.gold));
+
   await goto('#/library', "!!document.querySelector('[data-act=\"search-all\"]')");
   const t6 = await evalJs(cdp, sid, `(async () => {
     document.getElementById('libq').value = '航标灯';

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>墨读 InkRead · 配色方案</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    --font-read: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  }
+  body {
+    background: #F1F1EF; color: #17181A; font-family: var(--font-ui);
+    font-size: 14px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+    padding: 56px 48px 88px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  /* ---------- 页头 ---------- */
+  header { border-bottom: 1px solid #D8D8D4; padding-bottom: 26px; margin-bottom: 14px; }
+  .eyebrow { font-size: 11px; letter-spacing: .16em; color: #8A8A85; text-transform: uppercase; margin-bottom: 12px; }
+  h1 { font-size: 27px; font-weight: 600; letter-spacing: -.01em; }
+  .sub { margin-top: 10px; color: #5E5F5C; font-size: 13.5px; max-width: 720px; }
+
+  /* ---------- 方案块 ---------- */
+  .scheme { padding: 40px 0 34px; border-bottom: 1px solid #DEDEDA; }
+  .scheme:last-of-type { border-bottom: 0; }
+  .s-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tag { font-family: var(--font-mono); font-size: 11px; color: #6E6F6B; border: 1px solid #C9C9C4; border-radius: 3px; padding: 1px 6px; }
+  h2 { font-size: 19px; font-weight: 600; letter-spacing: -.005em; }
+  .s-en { font-size: 12px; color: #8A8A85; letter-spacing: .06em; }
+  .desc { color: #55565A; font-size: 13px; margin-bottom: 4px; max-width: 800px; }
+  .meta { font-size: 12px; color: #86867F; margin-bottom: 20px; }
+  .meta b { font-weight: 600; color: #5A5B57; }
+  .picked { margin-top: 14px; font-size: 12.5px; color: #4A4B48; border-left: 2px solid #2C4468; padding-left: 10px; }
+  .picked b { font-weight: 600; color: #17181A; }
+
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .shot-wrap { min-width: 0; }
+  .shot-label { font-size: 11px; letter-spacing: .12em; color: #85857F; margin-bottom: 7px; display: flex; justify-content: space-between; }
+
+  /* ---------- 界面模拟 ---------- */
+  .shot {
+    border: 1px solid var(--line); border-radius: 9px; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font-ui); box-shadow: 0 1px 2px rgba(20,20,20,.05);
+  }
+  .win { display: flex; height: 322px; }
+  .sb { width: 108px; flex: none; background: var(--surface); border-right: 1px solid var(--line); padding: 11px 8px 9px; display: flex; flex-direction: column; }
+  .brand { font-size: 11.5px; font-weight: 700; letter-spacing: .1em; padding: 2px 8px 12px; color: var(--text); }
+  .nav { font-size: 10.5px; color: var(--text-2); padding: 5px 8px; border-radius: 5px; margin-bottom: 1px; }
+  .nav.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .sb-foot { margin-top: auto; font-size: 9px; color: var(--text-3); padding: 6px 8px 0; border-top: 1px solid var(--line); letter-spacing: .04em; }
+  .mn { flex: 1; min-width: 0; background: var(--bg); padding: 13px 14px; display: flex; flex-direction: column; gap: 11px; }
+  .tb { display: flex; align-items: center; justify-content: space-between; }
+  .ttl { font-size: 13.5px; font-weight: 600; letter-spacing: -.005em; }
+  .acts { display: flex; gap: 6px; align-items: center; }
+  .btn { font-size: 9.5px; padding: 4px 9px; border-radius: 5px; border: 1px solid var(--line-2); color: var(--text-2); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .seg { display: flex; border: 1px solid var(--line-2); border-radius: 5px; overflow: hidden; }
+  .seg span { font-size: 9px; padding: 3px 7px; color: var(--text-2); }
+  .seg span.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px; }
+  .cv { height: 40px; border-radius: 4px; background: var(--surface-3); margin-bottom: 6px; position: relative; overflow: hidden; }
+  .cv::after { content: ""; position: absolute; left: 9px; top: 10px; right: 9px; height: 1px; background: var(--line-2); box-shadow: 0 6px 0 var(--line-2), 0 12px 0 var(--line-2); opacity: .8; }
+  .cl { font-size: 9.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cm { font-size: 8px; color: var(--text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 2px; background: var(--line); border-radius: 2px; margin-top: 7px; }
+  .bar i { display: block; height: 2px; background: var(--accent); border-radius: 2px; }
+
+  .page { margin-top: auto; background: var(--read-bg); border: 1px solid var(--line); border-radius: 7px; padding: 11px 14px 12px; }
+  .page .ph { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
+  .page h4 { font-family: var(--font-read); font-size: 11.5px; font-weight: 600; color: var(--read-text); letter-spacing: .02em; }
+  .page .pg { font-size: 8px; color: var(--text-3); font-family: var(--font-mono); }
+  .page p { font-family: var(--font-read); font-size: 9.5px; line-height: 1.9; color: var(--read-text); opacity: .82; text-align: justify; }
+  .page p + p { margin-top: 3px; }
+  .mark { background: var(--mark); color: inherit; padding: 0 1px; }
+  .page .plink { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* ---------- 色卡 ---------- */
+  .chips { display: flex; gap: 0; margin-top: 14px; border: 1px solid #DCDCD7; border-radius: 4px; overflow: hidden; }
+  .chip { flex: 1; height: 30px; position: relative; }
+  .chip span { position: absolute; left: 5px; bottom: 3px; font-family: var(--font-mono); font-size: 7.5px; opacity: .9; letter-spacing: -.02em; }
+  .chips-lbl { font-size: 10px; color: #8A8A84; letter-spacing: .1em; margin-top: 16px; margin-bottom: 5px; }
+  .chips-lbl:first-of-type { margin-top: 20px; }
+
+  footer { padding-top: 26px; color: #6E6F6B; font-size: 12.5px; border-top: 1px solid #DEDEDA; margin-top: 8px; }
+  footer p + p { margin-top: 6px; }
+
+  @media (max-width: 980px) {
+    body { padding: 32px 20px 64px; }
+    .shots { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">InkRead · Palette Review</div>
+    <h1>配色方案三选一</h1>
+    <div class="sub">每套都同时给出亮色与暗色两种，按真实界面比例渲染。三套都去掉了原来的米黄纸底与糖果色，方向分别是：单色工具感、冷调书卷感、暖调文学感。</div><div class="picked">最终选用 <b>B 靛墨</b>，上架名为 <b>霜笺</b>（亮）/ <b>夜航</b>（暗）；另加一套黑红金 <b>丹阙</b>，并支持「随光」跟随系统。本页保留作配色评审记录。</div>
+  </header>
+
+  <!-- ============ 方案 A ============ -->
+  <section class="scheme">
+    <div class="s-head">
+      <span class="tag">A</span>
+      <h2>石墨</h2><span class="s-en">GRAPHITE</span>
+    </div>
+    <div class="desc">全中性灰阶，没有一个彩色点缀。亮色是近乎纯白的纸，暗色是带一层冷调的黑。强调色直接用文字色本身——按钮、进度、选中态都靠明度对比，不靠色相。最克制，也最像一件工具。</div>
+    <div class="meta"><b>气质</b>　冷静、精确、无修饰　·　<b>风险</b>　几乎无色，喜欢一点情绪的人会觉得太素</div>
+
+    <div class="shots">
+      <!-- A 亮 -->
+      <div class="shot-wrap">
+        <div class="shot-label"><span>亮色 LIGHT</span><span>石墨 / 纸白</span></div>
+        <div class="shot" style="
+          --bg:#F4F4F5; --surface:#FFFFFF; --surface-2:#FAFAFB; --surface-3:#EDEEF0;
+          --text:#17181A; --text-2:#64666B; --text-3:#9B9EA4;
+          --line:#E3E4E7; --line-2:#D0D2D6;
+          --accent:#1F2124; --accent-soft:#ECEDEF; --on-accent:#FFFFFF;
+          --read-bg:#FCFCFB; --read-text:#1A1B1D; --mark:#E6E3D8;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">亮色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#F4F4F5;color:#6E6E6E"><span>F4F4F5</span></div>
+          <div class="chip" style="background:#FFFFFF;color:#8A8A8A"><span>FFFFFF</span></div>
+          <div class="chip" style="background:#EDEEF0;color:#777"><span>EDEEF0</span></div>
+          <div class="chip" style="background:#D0D2D6;color:#555"><span>D0D2D6</span></div>
+          <div class="chip" style="background:#64666B;color:#fff"><span>64666B</span></div>
+          <div class="chip" style="background:#1F2124;color:#fff"><span>1F2124</span></div>
+          <div class="chip" style="background:#E6E3D8;color:#6b6a60"><span>E6E3D8</span></div>
+        </div>
+      </div>
+
+      <!-- A 暗 -->
+      <div class="shot-wrap">
+        <div class="shot-label"><span>暗色 DARK</span><span>石墨 / 墨黑</span></div>
+        <div class="shot" style="
+          --bg:#0C0D0E; --surface:#151618; --surface-2:#1A1B1E; --surface-3:#212326;
+          --text:#E8E9EA; --text-2:#9A9CA1; --text-3:#63666B;
+          --line:#24262A; --line-2:#34373C;
+          --accent:#E8E9EA; --accent-soft:#232528; --on-accent:#101112;
+          --read-bg:#101113; --read-text:#D9DADC; --mark:#3A382C;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">暗色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#0C0D0E;color:#8a8a8a"><span>0C0D0E</span></div>
+          <div class="chip" style="background:#151618;color:#8a8a8a"><span>151618</span></div>
+          <div class="chip" style="background:#212326;color:#9a9a9a"><span>212326</span></div>
+          <div class="chip" style="background:#34373C;color:#bbb"><span>34373C</span></div>
+          <div class="chip" style="background:#9A9CA1;color:#111"><span>9A9CA1</span></div>
+          <div class="chip" style="background:#E8E9EA;color:#111"><span>E8E9EA</span></div>
+          <div class="chip" style="background:#3A382C;color:#ddd"><span>3A382C</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 方案 B ============ -->
+  <section class="scheme">
+    <div class="s-head">
+      <span class="tag">B</span>
+      <h2>靛墨</h2><span class="s-en">INDIGO INK</span>
+    </div>
+    <div class="desc">冷白纸面配一支很深的靛蓝。蓝只出现在按钮、进度条、选中项和链接上，面积很小，但因为足够深，看起来像墨水渗进纸里，而不是贴上去的色块。暗色把蓝提亮成雾蓝，其余全部压到近黑。</div>
+    <div class="meta"><b>气质</b>　沉静、书卷、有分寸　·　<b>风险</b>　蓝色最常见，辨识度靠克制而不是靠新奇</div>
+
+    <div class="shots">
+      <div class="shot-wrap">
+        <div class="shot-label"><span>亮色 LIGHT</span><span>靛墨 / 冷白</span></div>
+        <div class="shot" style="
+          --bg:#F5F6F8; --surface:#FFFFFF; --surface-2:#FAFBFC; --surface-3:#EDEFF3;
+          --text:#1A1E24; --text-2:#5F6673; --text-3:#98A0AC;
+          --line:#E3E6EB; --line-2:#CFD5DD;
+          --accent:#2C4468; --accent-soft:#E8EDF5; --on-accent:#FFFFFF;
+          --read-bg:#FBFBFC; --read-text:#1B1F26; --mark:#E7E3D3;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">亮色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#F5F6F8;color:#6E7580"><span>F5F6F8</span></div>
+          <div class="chip" style="background:#FFFFFF;color:#8a929e"><span>FFFFFF</span></div>
+          <div class="chip" style="background:#EDEFF3;color:#77808c"><span>EDEFF3</span></div>
+          <div class="chip" style="background:#CFD5DD;color:#4f5660"><span>CFD5DD</span></div>
+          <div class="chip" style="background:#5F6673;color:#fff"><span>5F6673</span></div>
+          <div class="chip" style="background:#2C4468;color:#fff"><span>2C4468</span></div>
+          <div class="chip" style="background:#E7E3D3;color:#6b6656"><span>E7E3D3</span></div>
+        </div>
+      </div>
+
+      <div class="shot-wrap">
+        <div class="shot-label"><span>暗色 DARK</span><span>靛墨 / 深空</span></div>
+        <div class="shot" style="
+          --bg:#0D1014; --surface:#14181D; --surface-2:#191E24; --surface-3:#20262D;
+          --text:#CFD4DC; --text-2:#8A919C; --text-3:#5B626D;
+          --line:#232930; --line-2:#303842;
+          --accent:#87A6C9; --accent-soft:#1B2430; --on-accent:#0E1216;
+          --read-bg:#101318; --read-text:#C7CCD4; --mark:#3C3A2A;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">暗色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#0D1014;color:#8a929e"><span>0D1014</span></div>
+          <div class="chip" style="background:#14181D;color:#8a929e"><span>14181D</span></div>
+          <div class="chip" style="background:#20262D;color:#98a0ac"><span>20262D</span></div>
+          <div class="chip" style="background:#303842;color:#b0b8c2"><span>303842</span></div>
+          <div class="chip" style="background:#8A919C;color:#111"><span>8A919C</span></div>
+          <div class="chip" style="background:#87A6C9;color:#101418"><span>87A6C9</span></div>
+          <div class="chip" style="background:#3C3A2A;color:#ddd"><span>3C3A2A</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 方案 C ============ -->
+  <section class="scheme">
+    <div class="s-head">
+      <span class="tag">C</span>
+      <h2>烟褐</h2><span class="s-en">UMBER</span>
+    </div>
+    <div class="desc">灰白里掺一点点暖，但不做成米黄纸。点缀是一支压得很暗的赭铜色，像旧书脊上的烫印，面积比蓝色方案更小。暗色是深咖底，比纯黑柔和，长时间夜读不刺眼。三套里最有人情味的一套。</div>
+    <div class="meta"><b>气质</b>　温暖、旧物、耐看　·　<b>风险</b>　暖色容易滑回「土黄」，必须严格控饱和度</div>
+
+    <div class="shots">
+      <div class="shot-wrap">
+        <div class="shot-label"><span>亮色 LIGHT</span><span>烟褐 / 灰白</span></div>
+        <div class="shot" style="
+          --bg:#F3F1EC; --surface:#FCFBF8; --surface-2:#FAF8F3; --surface-3:#EAE7E0;
+          --text:#1E1C19; --text-2:#66625A; --text-3:#9F9A91;
+          --line:#E1DDD4; --line-2:#CDC7B9;
+          --accent:#7D4B2E; --accent-soft:#F0E7DC; --on-accent:#FFF9F2;
+          --read-bg:#F9F7F2; --read-text:#232019; --mark:#E8DFC0;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">亮色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#F3F1EC;color:#6d675c"><span>F3F1EC</span></div>
+          <div class="chip" style="background:#FCFBF8;color:#8a8478"><span>FCFBF8</span></div>
+          <div class="chip" style="background:#EAE7E0;color:#77705f"><span>EAE7E0</span></div>
+          <div class="chip" style="background:#CDC7B9;color:#4f493c"><span>CDC7B9</span></div>
+          <div class="chip" style="background:#66625A;color:#fff"><span>66625A</span></div>
+          <div class="chip" style="background:#7D4B2E;color:#fff"><span>7D4B2E</span></div>
+          <div class="chip" style="background:#E8DFC0;color:#6b6349"><span>E8DFC0</span></div>
+        </div>
+      </div>
+
+      <div class="shot-wrap">
+        <div class="shot-label"><span>暗色 DARK</span><span>烟褐 / 深咖</span></div>
+        <div class="shot" style="
+          --bg:#121110; --surface:#1A1917; --surface-2:#201F1C; --surface-3:#282621;
+          --text:#D8D3CA; --text-2:#938D83; --text-3:#625D55;
+          --line:#2A2823; --line-2:#38352E;
+          --accent:#C08D5E; --accent-soft:#2A2119; --on-accent:#191410;
+          --read-bg:#161513; --read-text:#D2CCC2; --mark:#4A3F24;">
+          <div class="win">
+            <aside class="sb">
+              <div class="brand">墨读</div>
+              <div class="nav on">书库</div>
+              <div class="nav">最近阅读</div>
+              <div class="nav">书签</div>
+              <div class="nav">设置</div>
+              <div class="sb-foot">1.4.0</div>
+            </aside>
+            <main class="mn">
+              <div class="tb">
+                <span class="ttl">书库</span>
+                <div class="acts"><span class="btn">导入</span><span class="btn pri">新建</span></div>
+              </div>
+              <div class="grid">
+                <div class="card"><div class="cv"></div><div class="cl">长安十二时辰</div><div class="cm">马伯庸 · 24 章</div><div class="bar"><i style="width:38%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">万历十五年</div><div class="cm">黄仁宇 · 7 章</div><div class="bar"><i style="width:72%"></i></div></div>
+                <div class="card"><div class="cv"></div><div class="cl">夜航西飞</div><div class="cm">柏瑞尔 · 12 章</div><div class="bar"><i style="width:12%"></i></div></div>
+              </div>
+              <div class="page">
+                <div class="ph"><h4>第三章　风起</h4><span class="pg">42 / 318</span></div>
+                <p>天色向晚，城墙上的旗子被风扯得笔直。他站在垛口后面，看见远处的驿道上扬起一线黄尘，<span class="mark">那队人马比预计的早到了两个时辰</span>。</p>
+                <p>身后有人低声说了句什么，他没有回头，只是把手按在刀柄上，指节一点点收紧。</p>
+              </div>
+            </main>
+          </div>
+        </div>
+        <div class="chips-lbl">暗色色板</div>
+        <div class="chips">
+          <div class="chip" style="background:#121110;color:#8a8478"><span>121110</span></div>
+          <div class="chip" style="background:#1A1917;color:#8a8478"><span>1A1917</span></div>
+          <div class="chip" style="background:#282621;color:#9a9388"><span>282621</span></div>
+          <div class="chip" style="background:#38352E;color:#b8b0a2"><span>38352E</span></div>
+          <div class="chip" style="background:#938D83;color:#131211"><span>938D83</span></div>
+          <div class="chip" style="background:#C08D5E;color:#191410"><span>C08D5E</span></div>
+          <div class="chip" style="background:#4A3F24;color:#ddd"><span>4A3F24</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>三套方案的组件结构完全一致，只换色：底色、面板、发丝线、三级文字、强调色、阅读底色、标记色。所以选哪套都不影响我后面的改动范围。</p>
+    <p>选定后统一处理：现有 paper / ink / sepia / moss / night 五套全部替换为「亮 / 暗」两套；按钮、输入框、选中态、进度条、目录、搜索高亮、编辑器、弹窗、滚动条全部按新色板重校对比度（正文对比度不低于 7:1）。</p>
+    <p>如果三套都不满意，也可以直接说方向——比如「要更黑」「要一点绿」「不要任何暖色」，我再调一版给你看。</p>
+  </footer>
+</div>
+</body>
+</html>

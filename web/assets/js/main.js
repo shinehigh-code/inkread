@@ -1,7 +1,7 @@
 // 应用外壳：侧栏 / 路由 / 全局事件 / 设置页
 import { api, bridge } from './api.js';
-import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONVERT_NAMES, fmtSize,
-  toggleFullscreen, probeFullscreen } from './ui.js';
+import { icon, esc, toast, applySettings, patchSettings, primeSystemTheme, themeId, THEME_OPTS,
+  FONTS, FONT_NAMES, CONVERT_NAMES, fmtSize, toggleFullscreen, probeFullscreen } from './ui.js';
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
 import { ComicReader } from './comic.js';
@@ -229,8 +229,8 @@ class SettingsView {
       <div class="settings-page">
         <div class="set-card">
           <h3>${icon('type', 16)}外观与排版</h3>
-          <div class="set-line"><div class="sl-label">主题<div class="sl-desc">影响界面与阅读页配色</div></div>
-            <div class="swatches">${['paper', 'ink', 'sepia', 'moss', 'night'].map((t) => `<div class="swatch ${s.theme === t ? 'on' : ''}" data-t="${t}" data-act="theme" title="${t}"></div>`).join('')}</div>
+          <div class="set-line theme-line"><div class="sl-label">主题<div class="sl-desc">随光跟随系统，其余三套为固定配色</div></div>
+            <div class="theme-opts">${THEME_OPTS.map((t) => `<button class="theme-opt ${themeId(s.theme) === t.id ? 'on' : ''}" data-t="${t.id}" data-act="theme" title="${t.hint}"><span class="prev ${t.id}"></span>${t.name}</button>`).join('')}</div>
           </div>
           <div class="set-line"><div class="sl-label">正文字体</div>
             <select class="sel" id="set-font">${Object.entries(FONT_NAMES).map(([k, v]) => `<option value="${k}" ${s.font === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -322,7 +322,7 @@ class SettingsView {
         <div class="set-card">
           <h3>${icon('sliders', 16)}关于</h3>
           <div class="about-line">
-            <b>墨读 InkRead</b> 1.4.0 · 本地电子书与漫画阅读器<br>
+            <b>墨读 InkRead</b> 1.5.0 · 本地电子书与漫画阅读器<br>
             支持格式：TXT / Markdown / EPUB / PDF / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
             阅读数据保存在本机，软件不发起任何网络请求，不收集任何信息。
           </div>
@@ -366,7 +366,7 @@ class SettingsView {
     } else if (name === 'theme') {
       const t = el.dataset.t;
       patchSettings({ theme: t });
-      app.main.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.t === t));
+      app.main.querySelectorAll('.theme-opt').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
     } else if (name === 'open-data') {
       bridge('open_data_dir').then((d) => toast('数据目录：' + d, 3000)).catch(() => toast('无法打开数据目录'));
     } else if (el.dataset.v && el.parentElement?.id) {
@@ -422,6 +422,7 @@ async function boot() {
   try {
     const s = await api.settings();
     applySettings(s);
+    primeSystemTheme(); // 主题选了「跟随系统」时，以后端读到的 Windows 设置为准
     state.settings = s; // 与 ui 模块共享同一引用，patchSettings 原地生效
   } catch (e) {
     toast('本地服务连接失败，请重启应用');

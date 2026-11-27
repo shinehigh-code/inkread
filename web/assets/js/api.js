@@ -37,6 +37,8 @@ export const api = {
   closePrivate: (id) => request('/api/private/close', { method: 'POST', body: JSON.stringify({ id }) }),
   setPrivate: (id, enabled) => request('/api/private/set', { method: 'POST', body: JSON.stringify({ id, enabled }) }),
 
+  systemTheme: () => request('/api/system/theme'),
+
   book: (id) => request(`/api/book/${id}`),
   chapter: (id, n, mode) => request(`/api/book/${id}/chapter/${n}?mode=${encodeURIComponent(mode || 'none')}`),
   page: (id, n, scale) => `/api/book/${id}/page/${n}${scale ? `?scale=${scale}` : ''}`,

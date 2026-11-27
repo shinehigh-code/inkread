@@ -67,7 +67,7 @@ def post(path: str, body: dict):
 
 # 1. 设置
 st, settings = get("/api/settings")[0], json.loads(get("/api/settings")[1])
-check("GET /api/settings", st == 200 and settings["theme"] == "paper")
+check("GET /api/settings", st == 200 and settings["theme"] == "light")
 
 # 2. 添加样本
 samples = ROOT / "samples"
@@ -265,6 +265,9 @@ settings_file = _TESTDATA / "settings.json"
 settings_file.write_text(json.dumps({"theme": "paper", "size": 19, "lineHeight": 1.9, "width": 760, "para": 0.9}), "utf-8")
 migrated = Ctx().settings
 check("旧版默认排版自动升级", migrated["size"] == 18 and migrated["weight"] == 400 and migrated["width"] == 780)
+check("旧主题名迁移到 light", migrated["theme"] == "light", migrated["theme"])
+settings_file.write_text(json.dumps({"theme": "night", "size": 22}), "utf-8")
+check("旧暗色主题迁移到 dark", Ctx().settings["theme"] == "dark")
 settings_file.write_text(json.dumps({"theme": "paper", "size": 22, "lineHeight": 1.9, "width": 760, "para": 0.9}), "utf-8")
 custom = Ctx().settings
 check("旧版自定义排版保持不变", custom["size"] == 22 and custom["lineHeight"] == 1.9 and custom["width"] == 760)

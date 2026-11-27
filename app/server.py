@@ -24,7 +24,7 @@ DEBUG = bool(os.environ.get("INKREAD_DEBUG"))
 
 DEFAULT_SETTINGS = {
     "settingsVersion": 2,
-    "theme": "paper",
+    "theme": "light",
     "font": "song",
     "size": 18,
     "weight": 400,
@@ -42,6 +42,27 @@ DEFAULT_SETTINGS = {
 
 
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\r\n\t\x00-\x1f]')
+
+
+def system_dark() -> bool:
+    """Windows 的「应用模式」是否为深色。
+
+    WebView2 的 prefers-color-scheme 在某些版本里不跟随系统应用模式，
+    所以「跟随系统」在启动时以后端读到的注册表值为准。
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return value == 0
+    except Exception:
+        return False
 
 
 def _clean_title(raw: str) -> str:
@@ -88,6 +109,13 @@ class Ctx:
                         data.update({"size": 18, "lineHeight": 1.85, "width": 780, "para": 0.8})
                     data.setdefault("weight", 400)
                     data["settingsVersion"] = 2
+                    migrated = True
+                # v2 的五套主题（paper/sepia/moss/ink/night）合并成 light / dark，
+                # 旧 settings.json 里存的主题名在这里就地改写，界面上不必兼容两套命名。
+                legacy_theme = {"paper": "light", "sepia": "light", "moss": "light",
+                                "ink": "dark", "night": "dark"}
+                if data.get("theme") in legacy_theme:
+                    data["theme"] = legacy_theme[data["theme"]]
                     migrated = True
                 for k, v in data.items():
                     if isinstance(v, dict) and isinstance(self.settings.get(k), dict):
@@ -308,6 +336,10 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": True, "path": out, "count": count}
 
             return export_excerpts
+
+        # ---- 系统
+        if path == "/api/system/theme":
+            return lambda qs, body, p: {"dark": system_dark()}
 
         # ---- 设置
         if path == "/api/settings":

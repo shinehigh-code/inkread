@@ -1,11 +1,9 @@
 // 文本阅读器：TXT / MD / EPUB
 import { api, bridge } from './api.js';
-import { icon, esc, toast, debounce, patchSettings, FONT_NAMES, CONVERT_NAMES,
-  syncPrivateUI, togglePrivateMode } from './ui.js';
+import { icon, esc, toast, debounce, patchSettings, themeId, THEME_OPTS,
+  FONT_NAMES, CONVERT_NAMES, syncPrivateUI, togglePrivateMode } from './ui.js';
 import { Speaker, ttsSupported, listVoices, onVoicesReady } from './tts.js';
 import { TextEditor } from './editor.js';
-
-const THEMES = ['paper', 'ink', 'sepia', 'moss', 'night'];
 
 let mathAssetsPromise = null;
 
@@ -169,7 +167,7 @@ export class TextReader {
       <div class="pop-row" id="bmrow" ${this.meta.private ? 'hidden' : ''}><label>书签</label>
         <button class="btn" data-act="bookmark" id="bmbtn" ${this.meta.private ? 'hidden' : ''}>添加书签</button></div>
       <h4>主题</h4>
-      <div class="swatches">${THEMES.map((t) => `<div class="swatch ${this.s.theme === t ? 'on' : ''}" data-t="${t}" data-act="ptheme" title="${t}"></div>`).join('')}</div>
+      <div class="theme-opts">${THEME_OPTS.map((t) => `<button class="theme-opt ${themeId(this.s.theme) === t.id ? 'on' : ''}" data-t="${t.id}" data-act="ptheme" title="${t.hint}"><span class="prev ${t.id}"></span>${t.name}</button>`).join('')}</div>
       <h4>字体</h4>
       <div class="pop-row"><label>字形</label>
         <select class="sel" id="f-font">${Object.entries(FONT_NAMES).map(([k, v]) => `<option value="${k}" ${this.s.font === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -1271,7 +1269,7 @@ export class TextReader {
       case 'ptheme': {
         const t = el.dataset.t;
         patchSettings({ theme: t });
-        this.el.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.t === t));
+        this.el.querySelectorAll('.theme-opt').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
         break;
       }
       case 'fmode': {

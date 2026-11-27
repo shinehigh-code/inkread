@@ -96,10 +96,12 @@ export function fmtTime(ts) {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
+// 生成封面的底色：压暗、去饱和的纸张与布面，配白字有足够对比，
+// 在亮色和暗色书架里都不会显得跳。
 const COVER_COLORS = [
-  '#7C8DA6', '#A98B7B', '#7E9B85', '#96889E', '#B0A183',
-  '#8494A6', '#A8847E', '#7F9273', '#8C7B9B', '#A99A6E',
-  '#6F8577', '#9B8FA6',
+  '#3C4756', '#4B3F37', '#394741', '#41394A', '#4C4531',
+  '#35424C', '#4A3A38', '#38453D', '#43404E', '#4A432D',
+  '#35403B', '#443A44',
 ];
 
 export function coverColor(title) {
@@ -121,6 +123,50 @@ export const FONT_NAMES = { song: '宋体', kai: '楷体', hei: '黑体', yahei:
 
 export const CONVERT_NAMES = { none: '原文', t2s: '简体', s2t: '繁體', s2tw: '繁體·台', s2hk: '繁體·港' };
 
+// ---------------------------------------------------------------- 主题
+
+/** auto 跟随系统；light / dark 是主配色；royal 是黑红金。 */
+export const THEME_OPTS = [
+  { id: 'auto', name: '随光', hint: '跟随系统亮暗自动切换' },
+  { id: 'light', name: '霜笺', hint: '冷白纸面，深靛点缀' },
+  { id: 'dark', name: '夜航', hint: '深空底，雾蓝点缀' },
+  { id: 'royal', name: '丹阙', hint: '墨黑底，旧金与朱印' },
+];
+
+// 旧版本五套主题：亮系并到 light，暗系并到 dark，老的 settings.json 不必手改
+const THEME_ALIAS = { paper: 'light', sepia: 'light', moss: 'light', ink: 'dark', night: 'dark' };
+
+export function themeId(v) {
+  const id = THEME_ALIAS[v] || v;
+  return THEME_OPTS.some((o) => o.id === id) ? id : 'light';
+}
+
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+let systemDark = !!(darkQuery && darkQuery.matches);
+
+export function resolveTheme(v) {
+  const id = themeId(v);
+  return id === 'auto' ? (systemDark ? 'dark' : 'light') : id;
+}
+
+/** WebView2 的 prefers-color-scheme 不一定跟着 Windows 应用模式走，
+ *  启动时再问一次后端注册表，两边取到的值以系统真实设置为准。 */
+export async function primeSystemTheme() {
+  try {
+    const r = await api.systemTheme();
+    if (!r || typeof r.dark !== 'boolean' || r.dark === systemDark) return;
+    systemDark = r.dark;
+    if (_settingsState && themeId(_settingsState.theme) === 'auto') applySettings(_settingsState);
+  } catch (e) { /* 取不到就沿用 matchMedia 的结果 */ }
+}
+
+if (darkQuery && darkQuery.addEventListener) {
+  darkQuery.addEventListener('change', (e) => {
+    systemDark = e.matches;
+    if (_settingsState && themeId(_settingsState.theme) === 'auto') applySettings(_settingsState);
+  });
+}
+
 // ---------------------------------------------------------------- 设置应用
 
 let _settingsState = null;
@@ -128,7 +174,7 @@ let _saveTimer = null;
 
 export function applySettings(s) {
   _settingsState = s;
-  document.documentElement.dataset.theme = s.theme || 'paper';
+  document.documentElement.dataset.theme = resolveTheme(s.theme);
   const st = document.documentElement.style;
   st.setProperty('--read-size', (s.size || 18) + 'px');
   st.setProperty('--read-weight', String(s.weight || 400));

@@ -375,6 +375,41 @@ try {
   ok('分段控件点击能写入设置', t5b.found && t5b.gpuOff && t5b.modeScroll, JSON.stringify(t5b));
   ok('设置卡片没有溢出视口', t5b.found && !t5b.overflow, JSON.stringify(t5b));
 
+  // 配色：三套固定主题 + 随光跟随系统
+  const t5c = await evalJs(cdp, sid, `(async () => {
+    const opts = [...document.querySelectorAll('.theme-opt')];
+    const ids = opts.map((b) => b.dataset.t);
+    const names = opts.map((b) => b.textContent.trim());
+    const royal = opts.find((b) => b.dataset.t === 'royal');
+    royal?.click();
+    await new Promise((r) => setTimeout(r, 800));
+    const royalOn = document.documentElement.dataset.theme;
+    const bgs = getComputedStyle(document.body).backgroundColor;
+    const rgb = (bgs.match(/[0-9]+/g) || []).map(Number);
+    const savedRoyal = await (await fetch('/api/settings')).json();
+    const auto = opts.find((b) => b.dataset.t === 'auto');
+    auto?.click();
+    await new Promise((r) => setTimeout(r, 800));
+    const autoOn = document.documentElement.dataset.theme;
+    const sys = await (await fetch('/api/system/theme')).json();
+    const savedAuto = await (await fetch('/api/settings')).json();
+    // 还原成亮色，后面的用例按浅底看书
+    await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: 'light' }) });
+    const light = opts.find((b) => b.dataset.t === 'light');
+    light?.click();
+    await new Promise((r) => setTimeout(r, 500));
+    const darkBg = rgb.length >= 3 && (rgb[0] + rgb[1] + rgb[2]) < 120;
+    return { ids: ids.join(','), names: names.join('/'), royalOn, darkBg, bgs,
+             savedRoyal: savedRoyal.theme, autoOn, sysDark: !!sys.dark, savedAuto: savedAuto.theme,
+             backLight: document.documentElement.dataset.theme };
+  })()`);
+  ok('设置页有四套配色', t5c.ids === 'auto,light,dark,royal', t5c.ids);
+  ok('配色名读得出来', /霜笺/.test(t5c.names) && /夜航/.test(t5c.names) && /丹阙/.test(t5c.names) && /随光/.test(t5c.names), t5c.names);
+  ok('切到丹阙后整页转为黑底', t5c.royalOn === 'royal' && t5c.darkBg && t5c.savedRoyal === 'royal', JSON.stringify(t5c));
+  ok('随光按系统亮暗解析', t5c.autoOn === (t5c.sysDark ? 'dark' : 'light') && t5c.savedAuto === 'auto', JSON.stringify(t5c));
+  ok('切回亮色后底色恢复', t5c.backLight === 'light', t5c.backLight);
+
   await goto('#/library', "!!document.querySelector('[data-act=\"search-all\"]')");
   const t6 = await evalJs(cdp, sid, `(async () => {
     document.getElementById('libq').value = '航标灯';

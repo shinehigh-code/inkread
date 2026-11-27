@@ -82,7 +82,7 @@ export class LibraryView {
     const inner = b.has_cover
       ? `<img src="${api.cover(b.id)}" alt="" loading="lazy">`
       : `<div class="gen-title">${esc(b.title)}</div><div class="gen-author">${esc(b.author || b.fmt.toUpperCase())}</div>`;
-    const style = b.has_cover ? '' : ` style="background:${coverColor(b.title)}"`;
+    const style = b.has_cover ? '' : ` style="background-color:${coverColor(b.title)}"`;
     return `<div class="cover ${cls}${b.has_cover ? '' : ' gen'}"${style}>
       ${inner}
       <div class="spine"></div>
@@ -98,7 +98,7 @@ export class LibraryView {
       ? `<img src="${api.cover(b.id)}" alt="">`
       : esc(b.title.slice(0, 2));
     return `<div class="continue-card" data-act="open" data-id="${b.id}">
-      <div class="cc-cover" style="background:${coverColor(b.title)}">${cover}</div>
+      <div class="cc-cover" style="background-color:${coverColor(b.title)}">${cover}</div>
       <div class="cc-info">
         <div class="cc-label">继续阅读</div>
         <div class="cc-title">${esc(b.title)}</div>
@@ -136,7 +136,7 @@ export class LibraryView {
           ? `<img src="${api.cover(b.id)}" alt="">`
           : esc(b.title.slice(0, 1));
         return `<div class="list-row" data-act="open" data-id="${b.id}">
-          <div class="lr-cover" style="background:${coverColor(b.title)}">${cover}</div>
+          <div class="lr-cover" style="background-color:${coverColor(b.title)}">${cover}</div>
           <div class="lr-name">${esc(b.title)}</div>
           <div class="lr-meta">${esc(this.metaLine(b))}</div>
           <div class="lr-prog"><div class="lr-bar"><i style="width:${pct}%"></i></div></div>

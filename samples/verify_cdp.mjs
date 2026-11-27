@@ -458,6 +458,33 @@ try {
   ok('全库检索返回结果', t6.count >= 1, JSON.stringify(t6));
   ok('检索结果带章节跳转', t6.hasCh, JSON.stringify(t6));
 
+  // 书库网格 / 列表切换：这两个按钮曾经只有 data-v 没有 data-act，
+  // 全局点击委托在 closest('[data-act]') 处直接 return，点了毫无反应。
+  await goto('#/library', "!!document.querySelector('#liblayout')");
+  const t6b = await evalJs(cdp, sid, `(async () => {
+    const seg = document.getElementById('liblayout');
+    const btns = seg.querySelectorAll('button');
+    const out = { btns: btns.length };
+    seg.querySelector('[data-v="grid"]').click();
+    await new Promise(r => setTimeout(r, 250));
+    out.grid = !!document.querySelector('.grid');
+    out.gridOn = seg.querySelector('[data-v="grid"]').classList.contains('on');
+    seg.querySelector('[data-v="list"]').click();
+    await new Promise(r => setTimeout(r, 250));
+    out.list = !!document.querySelector('.list-rows');
+    out.gridGone = !document.querySelector('.grid');
+    out.listOn = seg.querySelector('[data-v="list"]').classList.contains('on');
+    out.saved = localStorage.getItem('inkread.layout');
+    seg.querySelector('[data-v="grid"]').click();
+    await new Promise(r => setTimeout(r, 250));
+    out.backGrid = !!document.querySelector('.grid');
+    return out;
+  })()`);
+  ok('书库工具栏有网格/列表两个按钮', t6b.btns === 2, JSON.stringify(t6b));
+  ok('点列表切换到列表视图', t6b.list && t6b.gridGone && t6b.listOn, JSON.stringify(t6b));
+  ok('布局选择写进本地存储', t6b.saved === 'list', String(t6b.saved));
+  ok('点网格切回封面墙', t6b.backGrid && t6b.gridOn, JSON.stringify(t6b));
+
   if (pdf) {
     await reset(pdf.id); // 清掉上一轮保存的页码，保证从第 1 页开始
     await goto(`#/read/${pdf.id}`, "!!document.querySelector('.cpage')");

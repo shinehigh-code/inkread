@@ -45,8 +45,8 @@ export class LibraryView {
             <option value="added">按添加时间</option>
           </select>
           <div class="seg" id="liblayout">
-            <button data-v="grid" class="${this.layout === 'grid' ? 'on' : ''}" title="网格">${icon('grid', 14)}</button>
-            <button data-v="list" class="${this.layout === 'list' ? 'on' : ''}" title="列表">${icon('rows', 14)}</button>
+            <button data-act="layout" data-v="grid" class="${this.layout === 'grid' ? 'on' : ''}" title="网格">${icon('grid', 14)}</button>
+            <button data-act="layout" data-v="list" class="${this.layout === 'list' ? 'on' : ''}" title="列表">${icon('rows', 14)}</button>
           </div>
           <button class="btn ghost" data-act="new-doc" title="新建一篇自己的文档">${icon('edit', 14)}新建</button>
           <button class="btn primary" data-act="add-files">${icon('plus', 14)}添加图书</button>
@@ -175,6 +175,11 @@ export class LibraryView {
       location.hash = `#/read/${el.dataset.id}?ch=${el.dataset.ch}`;
     } else if (name === 'back-to-shelf') {
       this.refresh();
+    } else if (name === 'layout') {
+      // 网格 / 列表切换。之前这两个按钮只有 data-v 没有 data-act，
+      // 全局点击委托在 closest('[data-act]') 处就直接 return 了，
+      // 于是 onClickSeg 成了永远走不到的死代码。
+      this.onClickSeg(el);
     } else if (name === 'del') {
       const id = el.dataset.id;
       api.removeBook(id).then(() => {

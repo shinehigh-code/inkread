@@ -5,6 +5,7 @@ import { icon, esc, toast, applySettings, patchSettings, FONTS, FONT_NAMES, CONV
 import { LibraryView } from './library.js';
 import { TextReader } from './reader.js';
 import { ComicReader } from './comic.js';
+import { newDocDialog } from './newdoc.js';
 
 export const state = {
   settings: null,
@@ -74,7 +75,8 @@ async function openReader(arg) {
   const v = new View(app, info);
   state.currentView = v;
   v.mount();
-  const ch = new URLSearchParams(query || '').get('ch');
+  const params = new URLSearchParams(query || '');
+  const ch = params.get('ch');
   if (ch !== null) {
     const n = Number(ch);
     if (Number.isFinite(n) && n >= 0) {
@@ -83,6 +85,8 @@ async function openReader(arg) {
       else if (typeof v.go === 'function') v.go(n);
     }
   }
+  // 新建文档直接落到编辑模式（?edit=1）
+  if (params.get('edit') && typeof v.openEditor === 'function') v.openEditor();
   document.body.classList.add('has-reader');
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
 }
@@ -162,6 +166,7 @@ const WIN_ACTIONS = {
   'add-files': addFiles,
   'private-read': privateRead,
   'add-folder': addFolder,
+  'new-doc': newDocDialog,
 };
 
 function onClick(e) {
@@ -317,7 +322,7 @@ class SettingsView {
         <div class="set-card">
           <h3>${icon('sliders', 16)}关于</h3>
           <div class="about-line">
-            <b>墨读 InkRead</b> 1.3.0 · 本地电子书与漫画阅读器<br>
+            <b>墨读 InkRead</b> 1.4.0 · 本地电子书与漫画阅读器<br>
             支持格式：TXT / Markdown / EPUB / PDF / CBZ / CBR / CB7 / CBT / 图片文件夹<br>
             阅读数据保存在本机，软件不发起任何网络请求，不收集任何信息。
           </div>

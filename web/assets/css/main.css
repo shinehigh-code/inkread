@@ -13,7 +13,9 @@
   --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
   --font-read: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  --danger: #B4544A;
 }
+html[data-theme="ink"], html[data-theme="night"] { --danger: #D98A7C; }
 
 html[data-theme="paper"] {
   --bg: #F4F2EC; --surface: #FFFFFF; --surface-2: #FAF8F3; --surface-3: #EFEBE1;
@@ -258,6 +260,7 @@ kbd {
 .empty svg { width: 120px; height: 120px; opacity: .8; }
 .empty .et { font-size: 15px; color: var(--text-2); font-weight: 600; }
 .empty .es { font-size: 12.5px; max-width: 340px; line-height: 1.8; }
+.empty-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 
 /* ============================================================ 阅读器 */
 /* 阅读器从窗口客户区顶端铺满（系统标题栏在客户区之外），不再为已删除的品牌栏留 42px */
@@ -361,8 +364,14 @@ body.has-reader .shell { display: none; }
   max-width: var(--read-w, 780px);
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+  /* 拼接章节时会手动补偿滚动量，关掉浏览器的滚动锚定以免两套补偿打架 */
+  overflow-anchor: none;
 }
-.stage.scroll .flow { column-width: auto !important; transform: none !important; height: auto; min-height: 100%; }
+.stage.scroll .flow { column-width: auto !important; transform: none !important; height: auto; min-height: 100%; padding-bottom: 72px; }
+
+/* 跨章衔接：多章共用一个滚动容器，块之间用发丝线分隔 */
+.ch-block { position: relative; }
+.ch-block + .ch-block { margin-top: 2.4em; padding-top: 2.4em; border-top: 1px solid var(--line); }
 /* 滚动模式必须把点击翻页层彻底移开，否则它会盖住右侧滚动条，导致滑块无法拖动。 */
 .stage.scroll .zone { display: none; }
 .stage.scroll .page-view::-webkit-scrollbar { width: 12px; }
@@ -577,6 +586,25 @@ body.has-reader .shell { display: none; }
 .r-bottom .cm-btn { width: 30px; height: 30px; }
 .r-bottom .cm-btn.on { color: var(--accent); background: var(--accent-soft); }
 
+/* 缩放：比例数字既是显示也是「恢复 100%」按钮 */
+.zoom-val {
+  min-width: 46px; height: 28px; padding: 0 6px; border: 1px solid transparent;
+  border-radius: var(--r-1); background: transparent; color: var(--text-2);
+  font: 11.5px var(--font-ui); cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.zoom-val:hover { background: var(--surface-3); color: var(--text); }
+/* 放大后容器可以滚动了：从左上角排起，保证被放大的部分都能滚到 */
+.comic-stage.zoomed {
+  overflow: auto; align-items: flex-start; justify-content: flex-start; padding: 8px;
+}
+.comic-stage.zoomed .comic-wrap {
+  height: auto; max-height: none; max-width: none;
+  align-items: flex-start; justify-content: flex-start; flex: none;
+}
+/* 连续滚动的页面本来就该竖着排；放大后从左边排起，右侧超出部分可横向滚动 */
+.comic-stage.continuous .comic-wrap { flex-direction: column; height: auto; max-height: none; gap: 10px; }
+.comic-stage.zoomed.continuous .comic-wrap { align-items: flex-start; }
+
 /* ============================================================ 设置页 */
 .settings-page { flex: 1; overflow-y: auto; padding: var(--sp-6); }
 .set-card { max-width: 560px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--sp-5); margin-bottom: var(--sp-4); }
@@ -590,6 +618,66 @@ body.has-reader .shell { display: none; }
 .set-line .sel { width: 170px; }
 .about-line { font-size: 12.5px; color: var(--text-2); line-height: 2; }
 .about-line b { color: var(--text); }
+
+/* ============================================================ 正文编辑 */
+.editor-screen {
+  position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
+  background: var(--read-bg); color: var(--read-text);
+}
+.ed-bar {
+  flex: none; height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  background: var(--surface); border-bottom: 1px solid var(--line); color: var(--text);
+}
+.ed-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.ed-name b {
+  font-weight: 600; max-width: 44vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ed-name .ic { color: var(--accent); }
+.ed-kind {
+  flex: none; font-size: 11px; color: var(--text-3);
+  border: 1px solid var(--line); border-radius: var(--r-full); padding: 1px 8px;
+}
+.ed-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ed-state { font-size: 11.5px; color: var(--text-3); }
+.ed-state.dirty { color: var(--danger); }
+.btn.danger { border-color: var(--danger); color: var(--danger); }
+.ed-body { flex: 1; min-height: 0; display: flex; justify-content: center; overflow: hidden; }
+#edtext {
+  width: 100%; max-width: 900px; height: 100%;
+  padding: clamp(18px, 3vh, 30px) clamp(20px, 4vw, 40px);
+  border: 0; outline: 0; resize: none; background: transparent; color: var(--read-text);
+  font-family: var(--read-font, var(--font-read)); font-size: 16px; line-height: 1.95;
+  letter-spacing: .01em; tab-size: 4; caret-color: var(--accent);
+}
+#edtext::selection { background: var(--mark); }
+#edtext::placeholder { color: var(--text-3); }
+.ed-foot {
+  flex: none; height: 32px; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 0 14px; font-size: 11.5px; color: var(--text-3);
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+.ed-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ============================================================ 新建文档 */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 80; display: grid; place-items: center;
+  background: rgba(20, 18, 14, .34);
+}
+.modal {
+  width: 392px; max-width: calc(100vw - 40px); padding: var(--sp-5);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-3); box-shadow: var(--shadow-2);
+}
+.modal h3 { font-size: 14px; font-weight: 650; margin-bottom: var(--sp-4); }
+.modal .md-label { display: block; font-size: 12px; color: var(--text-2); margin: 14px 0 6px; }
+.modal .md-input {
+  width: 100%; height: 34px; padding: 0 10px; outline: 0;
+  border: 1px solid var(--line); border-radius: var(--r-1);
+  background: var(--bg); color: var(--text); font: 13px var(--font-ui);
+}
+.modal .md-input:focus { border-color: var(--accent); }
+.modal .md-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--sp-5); }
+.modal .md-hint { font-size: 11.5px; color: var(--text-3); margin-top: 8px; line-height: 1.7; }
 
 /* ============================================================ 提示 */
 .toast {

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import mimetypes
+import os
 import posixpath
 import re
 import shutil
@@ -45,15 +46,69 @@ def _is_image_name(name: str) -> bool:
 
 # ------------------------------------------------------------------ TXT
 
+def _encode_for_write(text: str, encoding: str) -> tuple[bytes, str]:
+    """按原编码写回；原文编码表达不了新字符（如 GBK 文件里输入了表情）时退回 UTF-8。
+
+    退回后 detect_encoding 下次仍能正确识别，只是文件编码变了，
+    这比丢字符或写入失败更符合预期。
+    """
+    try:
+        return text.encode(encoding), encoding
+    except (UnicodeEncodeError, LookupError):
+        return text.encode("utf-8"), "utf-8"
+
+
+def _write_source(path: Path, text: str, encoding: str, bid: str) -> dict:
+    """把编辑后的正文写回源文件。
+
+    - 先在同目录写临时文件再原子替换，断电/崩溃不会留下半个文件；
+    - 替换前把上一版原文留一份在数据目录的 backup 下（同书只保留最近一份），
+      万一误存还能找回，也不会往用户的文件夹里塞东西。
+    """
+    data, used = _encode_for_write(text, encoding)
+    backup = ""
+    try:
+        prev = path.read_bytes()
+    except OSError:
+        prev = b""
+    if prev:
+        try:
+            bdir = data_dir() / "backup"
+            bdir.mkdir(parents=True, exist_ok=True)
+            bak = bdir / f"{bid}.bak"
+            bak.write_bytes(prev)
+            backup = str(bak)
+        except OSError:
+            backup = ""
+    tmp = path.with_name(path.name + ".inkread.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+    return {"encoding": used, "bytes": len(data), "backup": backup}
+
+
 class TxtBook:
     kind = "text"
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, book_id: str = ""):
+        self.path = path
+        self.book_id = book_id
         raw = path.read_bytes()
         self.text, self.encoding = tp.decode_bytes(raw)
         self.lines = self.text.splitlines()
         self.chapters = tp.split_chapters(self.text)
         self._cache: dict[tuple[int, str], dict] = {}
+
+    def raw_text(self) -> str:
+        return self.text
+
+    def update_text(self, text: str) -> dict:
+        res = _write_source(self.path, text, self.encoding, self.book_id)
+        self.text = text
+        self.encoding = res["encoding"]
+        self.lines = text.splitlines()
+        self.chapters = tp.split_chapters(text)
+        self._cache.clear()
+        return res
 
     def meta(self) -> dict:
         title = ""
@@ -121,12 +176,24 @@ class TxtBook:
 class MdBook:
     kind = "text"
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, book_id: str = ""):
         self.path = path
+        self.book_id = book_id
         raw = path.read_bytes()
         self.text, self.encoding = tp.decode_bytes(raw)
         self._html: dict[str, str] = {}
         self._chapters: dict[str, list[dict]] = {}
+
+    def raw_text(self) -> str:
+        return self.text
+
+    def update_text(self, text: str) -> dict:
+        res = _write_source(self.path, text, self.encoding, self.book_id)
+        self.text = text
+        self.encoding = res["encoding"]
+        self._html.clear()
+        self._chapters.clear()
+        return res
 
     def meta(self) -> dict:
         title = ""
@@ -596,7 +663,7 @@ class PdfBook:
         if not self.pages:
             self.doc.close()
             raise BookError("PDF 没有页面")
-        self._render_cache: dict[int, bytes] = {}
+        self._render_cache: dict[tuple[int, float], bytes] = {}
 
     def meta(self) -> dict:
         d = self.doc.metadata or {}
@@ -624,18 +691,26 @@ class PdfBook:
     def page_count(self) -> int:
         return self.pages
 
-    def page(self, n: int) -> tuple[bytes, str]:
+    def page(self, n: int, scale: float = 1.5) -> tuple[bytes, str]:
+        """把第 n 页渲染成 PNG。
+
+        scale 由界面传入：放大阅读时按更高倍率重新渲染，文字才不会糊成一片；
+        倍率按 0.25 取整缓存，避免每次微调缩放都重渲染。
+        """
         import pymupdf as fitz
 
         if not 0 <= n < self.pages:
             raise BookError("页码超出范围")
-        if n in self._render_cache:
-            return self._render_cache[n], "image/png"
-        pix = self.doc[n].get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+        scale = max(0.5, min(6.0, float(scale or 1.5)))
+        scale = round(scale * 4) / 4
+        key = (n, scale)
+        if key in self._render_cache:
+            return self._render_cache[key], "image/png"
+        pix = self.doc[n].get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
         data = pix.tobytes("png")
         if len(self._render_cache) > 12:
             self._render_cache.clear()
-        self._render_cache[n] = data
+        self._render_cache[key] = data
         return data, "image/png"
 
     def page_text(self, n: int) -> str:
@@ -768,9 +843,9 @@ def open_handle(meta: dict):
     kind = meta["kind"]
     path = Path(meta["path"])
     if kind == "txt":
-        return TxtBook(path)
+        return TxtBook(path, meta["id"])
     if kind == "md":
-        return MdBook(path)
+        return MdBook(path, meta["id"])
     if kind == "epub":
         return EpubBook(path, meta["id"], private=bool(meta.get("private")))
     if kind == "pdf":

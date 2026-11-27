@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -323,6 +324,61 @@ deny_id = pr2["book"]["id"]
 st, denied = post("/api/excerpts", {"bid": deny_id, "text": "不该被保存"})
 check("无痕阅读拒绝保存摘录", st == 400, str(denied))
 post("/api/private/close", {"id": deny_id})
+
+# 16. 正文编辑：新建文档、读写源文件、编码回退、写前备份、目录重建
+def _chapter_count(meta: dict) -> int:
+    c = meta.get("chapters")
+    return c if isinstance(c, int) else len(c or [])
+
+
+st, created = post("/api/library/create", {"title": "冒烟新稿", "fmt": "md"})
+new_id = str(created.get("book", {}).get("id") or "")
+check("新建 Markdown 文档并入书架",
+      st == 200 and bool(new_id) and _chapter_count(created["book"]) == 1, str(created)[:160])
+
+st, raw = get(f"/api/book/{new_id}/text")[0], json.loads(get(f"/api/book/{new_id}/text")[1])
+check("新建文档可直接读正文", st == 200 and "冒烟新稿" in raw["text"], str(raw)[:120])
+
+st, wr = post(f"/api/book/{new_id}/text", {"text": raw["text"] + "\n## 第二节\n\n写入内容。\n"})
+check("正文写回源文件并重建目录",
+      st == 200 and wr.get("ok") and _chapter_count(wr["meta"]) == 2, str(wr)[:160])
+
+# GBK 样例：换成临时副本再改，避免污染仓库里的样例文件
+gbk_copy = _TESTDATA / "gbk_copy.txt"
+shutil.copy(samples / "novel_gbk.txt", gbk_copy)
+st, gbk_add = post("/api/library/add", {"paths": [str(gbk_copy)]})
+gbk_id = gbk_add["added"][0]["id"]
+st, g = get(f"/api/book/{gbk_id}/text")[0], json.loads(get(f"/api/book/{gbk_id}/text")[1])
+check("GBK 正文按原编码读出", st == 200 and g["encoding"].lower() in ("gbk", "gb18030"), g["encoding"])
+
+st, g2 = post(f"/api/book/{gbk_id}/text", {"text": g["text"]})
+check("写回保持原编码", st == 200 and g2["encoding"].lower() in ("gbk", "gb18030"), g2["encoding"])
+
+st, g3 = post(f"/api/book/{gbk_id}/text", {"text": g["text"] + "\n补一行表情符号 😀\n"})
+st, back = get(f"/api/book/{gbk_id}/text")[0], json.loads(get(f"/api/book/{gbk_id}/text")[1])
+check("写回后能原样读回（含表情符号）", st == 200 and "😀" in back["text"], str(back["text"][-40:]))
+check("写回前留下备份文件",
+      bool(g3.get("backup")) and Path(g3["backup"]).is_file(), str(g3.get("backup")))
+
+# 编码回退本身按函数验证：GB18030 能装下全部 Unicode，换成 GBK 才真的写不出
+from app.handlers import _encode_for_write  # noqa: E402
+
+_gbk_bytes, gbk_used = _encode_for_write("中文正文", "gbk")
+check("能写出的中文仍按原编码落盘", gbk_used == "gbk" and _gbk_bytes == "中文正文".encode("gbk"), gbk_used)
+_fb_bytes, fb_used = _encode_for_write("表情 😀", "gbk")
+check("原编码写不出时退回 UTF-8",
+      fb_used == "utf-8" and "表情 😀" in _fb_bytes.decode("utf-8"), fb_used)
+
+# 不可编辑的格式与无痕阅读必须被挡住
+pdf_book = by_kind["pdf"][0]
+st, denied_pdf = get(f"/api/book/{pdf_book['id']}/text")[0], None
+check("PDF 拒绝编辑正文", st == 400, str(st))
+st, pv2 = post("/api/private/open", {"paths": [str(samples / "notes.md")]})
+st, _ = get(f"/api/book/{pv2['book']['id']}/text")[0], None
+check("无痕阅读拒绝编辑正文", st == 400, str(st))
+post("/api/private/close", {"id": pv2["book"]["id"]})
+post("/api/library/remove", {"id": new_id})
+post("/api/library/remove", {"id": gbk_id})
 
 print(f"\n===== {len(passed)} 通过, {len(failed)} 失败 =====")
 if failed:

@@ -3,6 +3,7 @@ import { api, bridge } from './api.js';
 import { icon, esc, toast, debounce, patchSettings, FONT_NAMES, CONVERT_NAMES,
   syncPrivateUI, togglePrivateMode } from './ui.js';
 import { Speaker, ttsSupported, listVoices, onVoicesReady } from './tts.js';
+import { TextEditor } from './editor.js';
 
 const THEMES = ['paper', 'ink', 'sepia', 'moss', 'night'];
 
@@ -62,6 +63,14 @@ export class TextReader {
     this.rightTab = 'bm';
     this.loading = false;
     this.selectedText = '';
+    // 滚动模式把前后章节拼进同一个滚动容器，实现跨章无缝续读
+    this.chain = [];              // [{ch, el}]，按 DOM 顺序
+    this._blockCache = new Map(); // 章节号 -> 接口返回，避免来回滚动重复请求
+    this._chainSeq = 0;           // 章节整块重建时递增，丢弃过期的异步拼接
+    this._chainBusy = false;
+    this._scrollRaf = 0;
+    this.editor = null;
+    this.editable = (this.meta.kind === 'txt' || this.meta.kind === 'md') && !this.meta.private;
     this._save = debounce(() => this._saveNow(), 700);
     this._onResize = debounce(() => this.relayout(), 180);
   }
@@ -82,6 +91,7 @@ export class TextReader {
       <div class="r-group right">
         <button class="icon-btn" data-act="search" title="搜索 (Ctrl+F)">${icon('search', 17)}</button>
         <button class="icon-btn" data-act="tts" title="语音朗读">${icon('speaker', 17)}</button>
+        ${this.editable ? `<button class="icon-btn" data-act="edit" title="编辑正文 (Ctrl+E)">${icon('edit', 17)}</button>` : ''}
         <div class="r-sep"></div>
         <button class="private-toggle ${this.meta.private ? 'on' : ''}" data-act="private-toggle" id="privtoggle" title="切换无痕阅读">
           ${icon('private', 15)}<span id="privtext">${this.meta.private ? '无痕中' : '无痕'}</span>
@@ -195,17 +205,26 @@ export class TextReader {
     this.$stage = this.$('#stage');
     this.$pv = this.$('#pv');
     this.$flow = this.$('#flow');
+    // 界面回归脚本（samples/verify_cdp.mjs）靠它检查章节拼接与进度计算
+    window.__inkReader = this;
 
     this.$flow.addEventListener('click', (e) => this.onFlowClick(e));
     this.$('#selmenu').addEventListener('mousedown', (e) => e.preventDefault());
     this._onSelectionChange = () => requestAnimationFrame(() => this.updateSelectionMenu());
     document.addEventListener('selectionchange', this._onSelectionChange);
     this.$pv.addEventListener('scroll', () => {
-      if (this.s.mode === 'scroll') {
-        this.hideSelectionMenu();
-        this.updateChrome();
-        this._save();
+      if (this.s.mode !== 'scroll') return;
+      this.hideSelectionMenu();
+      // 滚动时每帧只做一次进度计算，避免长文里频繁读取 layout 拖慢滚动
+      if (!this._scrollRaf) {
+        this._scrollRaf = requestAnimationFrame(() => {
+          this._scrollRaf = 0;
+          this.trackChain();
+          this.updateChrome();
+          this._save();
+        });
       }
+      this.maybeExtendChain();
     });
     this.el.addEventListener('mousemove', () => this.poke());
     window.addEventListener('resize', this._onResize);
@@ -218,27 +237,55 @@ export class TextReader {
     this.loadChapter(this.ch, this.curPage, this.scrollRatio);
   }
 
-  /** 滚轮：翻页模式翻页，滚动模式自己滚（点击区挡住了原生滚动，必须手动转发） */
+  /** 滚轮：翻页模式翻页，滚动模式自己滚（点击区挡住了原生滚动，必须手动转发）
+   *
+   * 翻页模式最容易踩的坑是「想翻下一页却退回上一页」：触摸板惯性滚动在末端
+   * 会甩出几个反向的小 delta，旧实现把它们累加到同一个低阈值上就触发了上一页。
+   * 这里按「一次手势」判定：间隔超过 300ms 清零、方向一变立刻清零、
+   * 翻页后的冷却期内所有事件直接丢弃，不再累计。
+   *
+   * 光有冷却期还不够：尾巴可能拖到 400ms 之后，那时每个 delta 都小于阈值，
+   * 但连着几个负值加起来照样能凑够一页。所以再记一个「刚翻过哪边」，
+   * 520ms 内不接受反向翻页——真人不可能刚往下翻完半秒内又往上翻。
+   */
   bindWheel() {
     let acc = 0;
-    let lock = 0;
+    let lastT = 0;
+    this._wheelLock = 0;
+    this._lastTurn = 0;
+    this._turnAt = 0;
     this.$stage.addEventListener('wheel', (e) => {
-      if (e.ctrlKey) return;
+      if (e.ctrlKey) return; // Ctrl+滚轮留给缩放
+      if (this.drawer || this.popOpen) return;
       if (this.s.mode === 'scroll') {
-        const step = e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? this.$pv.clientHeight : 1;
+        const step = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? this.$pv.clientHeight : 1;
         this.$pv.scrollTop += e.deltaY * step;
         e.preventDefault();
         return;
       }
-      if (this.drawer || this.popOpen) return;
       e.preventDefault();
-      const now = Date.now();
-      if (now < lock) return;
-      acc += e.deltaY;
-      if (Math.abs(acc) < 24) return;
+      const now = performance.now();
+      const gap = now - lastT;
+      lastT = now;
+      if (gap > 300) acc = 0;                    // 上一段手势已经结束
+      if (now < this._wheelLock) { acc = 0; return; } // 冷却期内不累计
+      // 行/整页模式统一换算成像素，阈值才有可比性
+      const d = e.deltaMode === 1
+        ? e.deltaY * 18
+        : e.deltaMode === 2 ? e.deltaY * this.$pv.clientHeight : e.deltaY;
+      if (acc !== 0 && Math.sign(d) !== Math.sign(acc)) acc = 0; // 换向即重来
+      acc += d;
+      if (Math.abs(acc) < 48) return;
       const dir = acc > 0 ? 1 : -1;
       acc = 0;
-      lock = now + 220;
+      // 刚翻过一页就别急着往回翻：惯性尾巴全落在窗口里，丢掉即可
+      if (this._lastTurn && dir !== this._lastTurn && now - this._turnAt < 520) {
+        this._wheelLock = now + 260;
+        return;
+      }
+      this._lastTurn = dir;
+      this._turnAt = now;
+      this._wheelLock = now + 360;
       if (dir > 0) this.nextPage();
       else this.prevPage();
     }, { passive: false });
@@ -335,26 +382,246 @@ export class TextReader {
 
   /** 本章读完：还有下一章就自动续读 */
   speakNextChapter() {
-    if (this.ch >= this.total - 1) {
+    // 滚动模式下容器里可能已经拼进后面几章，续读要从最后一块往后接，
+    // 否则会重新读一遍已经在屏幕上的内容。
+    const last = this.s.mode === 'scroll' && this.chain.length
+      ? this.chain[this.chain.length - 1].ch
+      : this.ch;
+    if (last >= this.total - 1) {
       this.notify('已读完全书');
       return false;
     }
     this._keepSpeaking = true;
-    this.loadChapter(this.ch + 1, 0);
+    this.loadChapter(last + 1, 0);
     return true;
   }
 
   destroy() {
     clearTimeout(this._imt);
+    if (this._scrollRaf) cancelAnimationFrame(this._scrollRaf);
     window.removeEventListener('resize', this._onResize);
     document.removeEventListener('selectionchange', this._onSelectionChange);
+    if (this.editor) this.editor.close(true);
     if (this.speaker) this.speaker.stop('destroy');
     if (this.meta.private) api.closePrivate(this.meta.id).catch(() => {});
     else this._saveNow();
     if (this.el) this.el.remove();
   }
 
+  // ---------------------------------------------------------------- 编辑正文
+
+  async openEditor() {
+    if (!this.editable) {
+      toast('这种格式不支持编辑正文');
+      return;
+    }
+    if (this.editor) {
+      this.editor.focus();
+      return;
+    }
+    if (this.speaker && this.speaker.active) this.speaker.stop('edit');
+    let data;
+    try {
+      data = await api.bookText(this.meta.id);
+    } catch (e) {
+      toast(e.message || '读取正文失败');
+      return;
+    }
+    this.editor = new TextEditor(this, data);
+    this.editor.mount();
+  }
+
+  /** 保存后重新取目录：改过标题或增删章节时，章节号和总章数都会变 */
+  async reloadAfterEdit() {
+    this._blockCache.clear();
+    try {
+      const info = await api.book(this.meta.id);
+      this.meta = info.meta;
+      this.toc = info.toc || [];
+      this.total = Math.max(1, this.toc.length);
+      this.bookmarks = info.bookmarks || this.bookmarks;
+    } catch { /* 目录取不到就沿用旧结构，正文已经落盘 */ }
+    this.loadChapter(Math.max(0, Math.min(this.ch, this.total - 1)), 0);
+  }
+
   // ---------------------------------------------------------------- 章节加载与分页
+
+  /** 章头：Markdown 正文自带标题（含锚点 id），不再重复渲染 */
+  blockHead(data) {
+    if (this.meta.kind === 'md') return '';
+    return `<div class="ch-head"><div class="ch-title">${esc(data.title)}</div><div class="ch-rule"></div></div>`;
+  }
+
+  /** 滚动模式：把本章作为第一块渲染，之后由 fillChain 前后补齐 */
+  buildChain(idx, data) {
+    this._chainSeq += 1;
+    this.$flow.innerHTML = '';
+    const sec = this.makeBlock(idx, data);
+    this.$flow.appendChild(sec);
+    this.chain = [{ ch: idx, el: sec }];
+  }
+
+  makeBlock(ch, data) {
+    const sec = document.createElement('section');
+    sec.className = 'ch-block';
+    sec.dataset.ch = String(ch);
+    sec.dataset.title = data.title || '';
+    sec.innerHTML = this.blockHead(data) + data.html;
+    return sec;
+  }
+
+  /** 把滚动位置落到某一章的指定比例处 */
+  scrollToBlock(ch, ratio = 0) {
+    const block = this.chain.find((b) => b.ch === ch);
+    if (!block) return;
+    const pv = this.$pv;
+    const top = block.el.offsetTop;
+    const h = block.el.offsetHeight || 0;
+    const r = Math.min(1, Math.max(0, Number(ratio) || 0));
+    if (r <= 0) {
+      pv.scrollTop = Math.max(0, top - 20);
+      return;
+    }
+    // 比例按「可滚动的距离」算，拖到底才是这一章真正看完
+    const span = h - pv.clientHeight;
+    pv.scrollTop = Math.max(0, span > 8 ? top + r * span : top + r * h);
+  }
+
+  /** 滚到了全书最后一个字的位置（容器末端且最后一章已经在里面） */
+  atBookEnd() {
+    const pv = this.$pv;
+    if (!pv) return false;
+    const last = this.chain[this.chain.length - 1];
+    if (!last || last.ch !== this.total - 1) return false;
+    if (pv.scrollHeight - pv.clientHeight <= 2) return false; // 一屏放得下，谈不上「到底」
+    return pv.scrollTop + pv.clientHeight >= pv.scrollHeight - 4;
+  }
+
+  async fetchBlock(ch) {
+    if (ch < 0 || ch >= this.total) return null;
+    if (this._blockCache.has(ch)) return this._blockCache.get(ch);
+    try {
+      const data = await api.chapter(this.meta.id, ch, this.s.convert);
+      this._blockCache.set(ch, data);
+      if (this._blockCache.size > 8) {
+        // 只淘汰与当前阅读位置无关的旧块
+        for (const key of this._blockCache.keys()) {
+          if (Math.abs(key - this.ch) > 2) {
+            this._blockCache.delete(key);
+            break;
+          }
+        }
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 滚动模式：向前/向后各补一章，滚到边缘时正文自然接上，不用手动切换 */
+  async fillChain() {
+    if (this.s.mode !== 'scroll' || this._chainBusy || !this.chain.length) return;
+    this._chainBusy = true;
+    const seq = this._chainSeq;
+    let changed = false;
+    try {
+      // 只在真的接近某一端时才补，否则会「补了又裁、裁了又补」空转
+      if (this.needsMoreBelow()) {
+        const last = this.chain[this.chain.length - 1].ch;
+        if (last < this.total - 1) {
+          const data = await this.fetchBlock(last + 1);
+          if (seq === this._chainSeq && data && this.s.mode === 'scroll'
+            && !this.chain.some((b) => b.ch === last + 1)) {
+            const sec = this.makeBlock(last + 1, data);
+            this.$flow.appendChild(sec);
+            this.chain.push({ ch: last + 1, el: sec });
+            this.renderMath(sec);
+            changed = true;
+          }
+        }
+      }
+      if (this.needsMoreAbove()) {
+        const first = this.chain[0].ch;
+        if (first > 0) {
+          const data = await this.fetchBlock(first - 1);
+          if (seq === this._chainSeq && data && this.s.mode === 'scroll'
+            && !this.chain.some((b) => b.ch === first - 1)) {
+            const sec = this.makeBlock(first - 1, data);
+            const pv = this.$pv;
+            const before = pv.scrollHeight;
+            this.$flow.insertBefore(sec, this.$flow.firstChild);
+            this.chain.unshift({ ch: first - 1, el: sec });
+            this.renderMath(sec);
+            // 上面补进来的内容会把视野往下推，必须立刻按增量抵消。
+            // 读一次 scrollHeight 会强制重排，拿到的是插入后的真实高度；
+            // 不能放进 rAF —— 同一轮里的 trimChain 也会改 scrollTop，两者会互相抵消。
+            pv.scrollTop += pv.scrollHeight - before;
+            changed = true;
+          }
+        }
+      }
+      this.trimChain();
+    } finally {
+      this._chainBusy = false;
+      if (changed && (this.needsMoreAbove() || this.needsMoreBelow())) {
+        setTimeout(() => this.fillChain(), 0);
+      }
+    }
+  }
+
+  maybeExtendChain() {
+    if (this._chainBusy) return;
+    if (this.needsMoreAbove() || this.needsMoreBelow()) this.fillChain();
+  }
+
+  /** 快到底了：提前一屏半就把下一章接上，滚动时看不到接缝 */
+  needsMoreBelow() {
+    const pv = this.$pv;
+    if (!pv) return false;
+    const margin = Math.max(900, pv.clientHeight * 1.5);
+    return pv.scrollTop + pv.clientHeight > pv.scrollHeight - margin;
+  }
+
+  needsMoreAbove() {
+    const pv = this.$pv;
+    return !!pv && pv.scrollTop < 700;
+  }
+
+  /** DOM 里最多留 4 块，离当前章节太远的从上方裁掉并补偿滚动量 */
+  trimChain() {
+    while (this.chain.length > 3) {
+      const idx = this.chain.findIndex((b) => b.ch === this.ch);
+      if (idx <= 1) break;
+      const pv = this.$pv;
+      // 先记下滚动位置和总高，再移除；移除后浏览器会把 scrollTop 直接钳到新的上限，
+      // 所以必须自己按「总高实际减少了多少」重新算，不能只减块高
+      // （块之间的分隔线会跟着增删，差几十像素）。
+      const before = pv.scrollTop;
+      const sh = pv.scrollHeight;
+      const block = this.chain.shift();
+      block.el.remove();
+      const delta = sh - pv.scrollHeight;
+      pv.scrollTop = Math.max(0, before - delta);
+    }
+  }
+
+  /** 滚动时判断视口顶部落在哪一章，并据此更新章节号与进度 */
+  trackChain() {
+    if (this.s.mode !== 'scroll' || !this.chain.length) return;
+    const pv = this.$pv;
+    const box = pv.getBoundingClientRect();
+    const line = box.top + Math.min(box.height * 0.34, 240);
+    // 读到最后时视口里只剩最后几行的前一章，按「读到末尾」算最后一章
+    let cur = this.chain[0];
+    for (const b of this.chain) {
+      if (b.el.getBoundingClientRect().top <= line) cur = b;
+    }
+    if (this.atBookEnd()) cur = this.chain[this.chain.length - 1];
+    if (cur.ch === this.ch) return;
+    this.ch = cur.ch;
+    this.chTitle = cur.el.dataset.title || this.toc[cur.ch]?.title || '';
+    this.renderToc();
+  }
 
   async loadChapter(idx, page = 0, scrollRatio = 0, withinRatio = null) {
     if (this.loading) {
@@ -380,27 +647,26 @@ export class TextReader {
       this.ch = idx;
       this.seekRatio = withinRatio == null ? 0 : Math.min(1, Math.max(0, withinRatio));
       this.chTitle = data.title;
-      // Markdown 正文自带标题（含锚点 id），不再重复渲染章头
-      const skipHead = this.meta.kind === 'md';
-      this.$flow.innerHTML =
-        (skipHead ? '' : `<div class="ch-head"><div class="ch-title">${esc(data.title)}</div><div class="ch-rule"></div></div>`) +
-        data.html;
-      this.renderMath();
-      const ratio = withinRatio == null ? scrollRatio : withinRatio;
+      this._blockCache.set(idx, data);
       if (this.s.mode === 'scroll') {
         this.$stage.classList.add('scroll');
+        this.buildChain(idx, data);
+        const ratio = withinRatio == null ? scrollRatio : withinRatio;
         requestAnimationFrame(() => {
-          const max = this.$pv.scrollHeight - this.$pv.clientHeight;
-          this.$pv.scrollTop = ratio * max;
+          this.scrollToBlock(idx, ratio);
           this.updateChrome();
           this._save();
+          this.fillChain();
         });
       } else {
         this.$stage.classList.remove('scroll');
+        this.chain = [];
+        this.$flow.innerHTML = this.blockHead(data) + data.html;
         this.relayout();
         const target = withinRatio == null ? page : Math.round(withinRatio * Math.max(0, this.pages - 1));
         this.goPage(target, true);
       }
+      this.renderMath();
       this.renderToc();
       this.updateChrome();
       this._save();
@@ -409,6 +675,8 @@ export class TextReader {
     } finally {
       this.loading = false;
       this.$('#loading').style.display = 'none';
+      // 章节刚换好，挡一下滚动惯性，免得立刻又翻过一页
+      this._wheelLock = performance.now() + 320;
       if (this._keepSpeaking) {
         this._keepSpeaking = false;
         if (this.speaker) this.speaker.continueAfterChapter();
@@ -445,35 +713,30 @@ export class TextReader {
   }
 
   nextPage() {
-    if (this.loading) {
-      setTimeout(() => this.nextPage(), 150);
-      return;
-    }
     if (this.s.mode === 'scroll') {
       this.$pv.scrollBy({ top: this.$pv.clientHeight * 0.92, behavior: 'smooth' });
+      this.maybeExtendChain();
       return;
     }
+    // 加载中直接忽略，不排队：排队会让一次惯性连翻好几页
+    if (this.loading) return;
     if (this.curPage < this.pages - 1) this.goPage(this.curPage + 1);
     else if (this.ch < this.total - 1) this.loadChapter(this.ch + 1, 0);
   }
 
   prevPage() {
-    if (this.loading) {
-      setTimeout(() => this.prevPage(), 150);
-      return;
-    }
     if (this.s.mode === 'scroll') {
       this.$pv.scrollBy({ top: -this.$pv.clientHeight * 0.92, behavior: 'smooth' });
+      this.maybeExtendChain();
       return;
     }
+    if (this.loading) return;
     if (this.curPage > 0) this.goPage(this.curPage - 1);
     else if (this.ch > 0) this.loadChapter(this.ch - 1, 99999);
   }
 
   reloadKeepPos() {
-    const ratio = this.s.mode === 'scroll'
-      ? this.$pv.scrollTop / Math.max(1, this.$pv.scrollHeight - this.$pv.clientHeight)
-      : 0;
+    const ratio = this.s.mode === 'scroll' ? this.withinPct() : 0;
     this.loadChapter(this.ch, this.curPage, ratio);
   }
 
@@ -481,7 +744,20 @@ export class TextReader {
 
   withinPct() {
     if (this.s.mode === 'scroll') {
-      return this.$pv.scrollTop / Math.max(1, this.$pv.scrollHeight - this.$pv.clientHeight);
+      // 拼接后滚动容器里有好几章，进度必须相对「当前这一块」算
+      const block = this.chain.find((b) => b.ch === this.ch);
+      if (!block) return 0;
+      const pv = this.$pv;
+      const max = pv.scrollHeight - pv.clientHeight;
+      // 一屏就放得下的内容没有可滚距离，只能用滑块拖出的比例表达
+      if (max <= 2) return Math.min(1, Math.max(0, this.seekRatio));
+      if (this.atBookEnd() && this.ch === this.total - 1) return 1;
+      const box = pv.getBoundingClientRect();
+      const r = block.el.getBoundingClientRect();
+      const h = block.el.offsetHeight || 1;
+      const span = h - box.height;
+      const ratio = span > 8 ? (box.top - r.top) / span : (box.top - r.top) / h;
+      return Math.min(1, Math.max(0, ratio));
     }
     // 只有一页时用滑块拖出的比例，避免刚打开就显示该章已读完（全书百分比虚高）
     return this.pages > 1 ? this.curPage / (this.pages - 1) : this.seekRatio;
@@ -497,8 +773,7 @@ export class TextReader {
     const within = Math.min(1, Math.max(0, Number(value) / 1000));
     this.seekRatio = within;
     if (this.s.mode === 'scroll') {
-      const max = Math.max(0, this.$pv.scrollHeight - this.$pv.clientHeight);
-      this.$pv.scrollTop = within * max;
+      this.scrollToBlock(this.ch, within);
       this.updateChrome();
     } else {
       this.goPage(Math.round(within * Math.max(0, this.pages - 1)), !save);
@@ -562,11 +837,10 @@ export class TextReader {
 
   _saveNow() {
     if (this.meta.private) return;
-    const max = this.$pv.scrollHeight - this.$pv.clientHeight;
     api.progress(this.meta.id, {
       chapter: this.ch,
       page: this.curPage,
-      scroll: max > 0 ? this.$pv.scrollTop / max : 0,
+      scroll: this.withinPct(),
       pct: this.pct(),
     }).catch(() => {});
   }
@@ -868,20 +1142,23 @@ export class TextReader {
     this.goPage(Math.max(0, Math.round(el.offsetLeft / this.step)));
   }
 
-  renderMath() {
-    const source = this.$flow.textContent || '';
+  renderMath(root = null) {
+    const target = root || this.$flow;
+    if (!target) return;
+    const source = target.textContent || '';
     if (!source.includes('$') && !source.includes('\\(') && !source.includes('\\[')) return;
     ensureMathAssets().then(() => {
-      if (!window.renderMathInElement || !this.$flow?.isConnected) return;
+      if (!window.renderMathInElement || !target.isConnected) return;
       try {
-        window.renderMathInElement(this.$flow, {
+        window.renderMathInElement(target, {
           delimiters: [
             { left: '$$', right: '$$', display: true },
             { left: '$', right: '$', display: false },
           ],
           throwOnError: false,
         });
-        if (this.s.mode !== 'scroll') this.relayout();
+        // 公式换成排版盒后高度会变：翻页模式要重新数栏，滚动模式自然撑高即可
+        if (!root && this.s.mode !== 'scroll') this.relayout();
       } catch { /* 公式渲染失败不影响阅读 */ }
     }).catch(() => { /* 资源加载失败不影响普通阅读 */ });
   }
@@ -918,6 +1195,7 @@ export class TextReader {
         }
         break;
       case 'search': this.openRight('sr'); break;
+      case 'edit': this.openEditor(); break;
       case 'bookmark': this.addBookmark(); break;
       case 'sel-speak':
         if (this.selectedText) {
@@ -1077,6 +1355,11 @@ export class TextReader {
     if (e.ctrlKey && (e.key === 'f' || e.key === 'F')) {
       e.preventDefault();
       this.openRight('sr');
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'e' || e.key === 'E')) {
+      e.preventDefault();
+      this.openEditor();
       return;
     }
     switch (e.key) {

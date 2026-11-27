@@ -41,6 +41,25 @@ DEFAULT_SETTINGS = {
 }
 
 
+_BAD_NAME = re.compile(r'[\\/:*?"<>|\r\n\t\x00-\x1f]')
+
+
+def _clean_title(raw: str) -> str:
+    """新建文档的标题同时用作文件名：去掉路径分隔符等非法字符。"""
+    name = _BAD_NAME.sub(" ", raw or "").strip(" .")
+    name = re.sub(r"\s+", " ", name)
+    return (name or "未命名文档")[:60]
+
+
+def _unique_path(folder: Path, title: str, fmt: str) -> Path:
+    target = folder / f"{title}.{fmt}"
+    n = 2
+    while target.exists():
+        target = folder / f"{title} ({n}).{fmt}"
+        n += 1
+    return target
+
+
 class Ctx:
     def __init__(self):
         self.lib = Library()
@@ -107,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return {}
-        if n <= 0 or n > 8 * 1024 * 1024:
+        if n <= 0 or n > 32 * 1024 * 1024:
             return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
@@ -324,6 +343,24 @@ class Handler(BaseHTTPRequestHandler):
 
                 return add
 
+        # ---- 新建空白文档：文件落在数据目录下，建好即入书架并可直接编辑
+        if path == "/api/library/create" and method == "POST":
+            def create_doc(qs, body, p):
+                title = _clean_title(str(body.get("title") or ""))
+                fmt = "md" if str(body.get("fmt") or "").lower() == "md" else "txt"
+                folder = config.data_dir() / "我的文档"
+                folder.mkdir(parents=True, exist_ok=True)
+                target = _unique_path(folder, title, fmt)
+                head = f"# {title}\n\n" if fmt == "md" else f"{title}\n\n"
+                target.write_text(head, "utf-8")
+                res = ctx.lib.add([str(target)])
+                if not res["added"]:
+                    msg = res["errors"][0].get("error") if res["errors"] else "创建失败"
+                    raise BookError(msg)
+                return {"ok": True, "book": res["added"][0]}
+
+            return create_doc
+
         if path == "/api/library/remove" and method == "POST":
             def remove(qs, body, p):
                 ok = ctx.lib.remove(str(body.get("id") or ""))
@@ -400,6 +437,49 @@ class Handler(BaseHTTPRequestHandler):
 
             return chapter
 
+        # ---- 正文编辑：只对 TXT / Markdown 开放，写入源文件并保留原编码
+        m = re.fullmatch(r"/api/book/([0-9a-f]{12})/text", path)
+        if m:
+            bid = m.group(1)
+
+            def _editable_meta():
+                meta = ctx.lib.get(bid)
+                if not meta:
+                    raise BookError("书籍不在书库中")
+                if bid in ctx.lib.private:
+                    raise BookError("无痕阅读的书籍不写回文件")
+                if meta.get("kind") not in ("txt", "md"):
+                    raise BookError("这种格式不支持编辑正文")
+                return meta
+
+            def raw_text(qs, body, p):
+                meta = _editable_meta()
+                handle = ctx.lib.registry.get(meta)
+                return {
+                    "text": handle.raw_text(),
+                    "encoding": getattr(handle, "encoding", "utf-8"),
+                    "kind": meta.get("kind"),
+                    "title": meta.get("title", ""),
+                }
+
+            def save_text(qs, body, p):
+                meta = _editable_meta()
+                text = body.get("text")
+                if not isinstance(text, str):
+                    raise BookError("没有收到正文内容")
+                handle = ctx.lib.registry.get(meta)
+                res = handle.update_text(text)
+                fresh = ctx.lib.refresh(bid) or meta
+                return {
+                    "ok": True,
+                    "encoding": res["encoding"],
+                    "bytes": res["bytes"],
+                    "backup": res["backup"],
+                    "meta": fresh,
+                }
+
+            return raw_text if method == "GET" else save_text
+
         m = re.fullmatch(r"/api/book/([0-9a-f]{12})/page/(\d+)", path)
         if m and method == "GET":
             bid, idx = m.group(1), int(m.group(2))
@@ -411,7 +491,14 @@ class Handler(BaseHTTPRequestHandler):
                 if meta["kind"] not in ("comic", "pdf"):
                     raise BookError("该书籍不支持按页读取")
                 handle = ctx.lib.registry.get(meta)
-                data, ctype = handle.page(idx)
+                if meta["kind"] == "pdf":
+                    try:
+                        scale = float((qs.get("scale") or ["1.5"])[0])
+                    except ValueError:
+                        scale = 1.5
+                    data, ctype = handle.page(idx, scale)
+                else:
+                    data, ctype = handle.page(idx)
                 return data, ctype
 
             return page

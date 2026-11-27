@@ -296,6 +296,27 @@ class Library:
             meta["has_cover"] = False
             meta["cover_type"] = ""
 
+    def refresh(self, bid: str) -> dict | None:
+        """正文被编辑后重新扫描元数据：章节数、标题、文件大小都会变。
+
+        阅读进度、书签、最近阅读时间属于用户状态，一律保留。
+        """
+        meta = self.data["books"].get(bid)
+        if not meta:
+            return None
+        self.registry.drop(bid)  # 丢掉旧句柄，下次访问按新文件重新解析
+        try:
+            fresh = self._scan(meta["path"], bid=bid, make_cover=False)
+        except Exception:
+            return meta
+        for key in ("title", "author", "kind", "fmt", "size", "chapters", "pages"):
+            if key in fresh:
+                meta[key] = fresh[key]
+        if "chapters" not in fresh:
+            meta.pop("chapters", None)
+        self.save()
+        return meta
+
     def remove(self, bid: str) -> bool:
         if bid not in self.data["books"]:
             return False

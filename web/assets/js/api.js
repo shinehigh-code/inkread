@@ -31,6 +31,7 @@ export const api = {
   library: (sort = 'recent', q = '') =>
     request(`/api/library?sort=${encodeURIComponent(sort)}&q=${encodeURIComponent(q)}`),
   addBooks: (paths) => request('/api/library/add', { method: 'POST', body: JSON.stringify({ paths }) }),
+  createBook: (title, fmt) => request('/api/library/create', { method: 'POST', body: JSON.stringify({ title, fmt }) }),
   removeBook: (id) => request('/api/library/remove', { method: 'POST', body: JSON.stringify({ id }) }),
   openPrivate: (paths) => request('/api/private/open', { method: 'POST', body: JSON.stringify({ paths }) }),
   closePrivate: (id) => request('/api/private/close', { method: 'POST', body: JSON.stringify({ id }) }),
@@ -38,8 +39,10 @@ export const api = {
 
   book: (id) => request(`/api/book/${id}`),
   chapter: (id, n, mode) => request(`/api/book/${id}/chapter/${n}?mode=${encodeURIComponent(mode || 'none')}`),
-  page: (id, n) => `/api/book/${id}/page/${n}`,
+  page: (id, n, scale) => `/api/book/${id}/page/${n}${scale ? `?scale=${scale}` : ''}`,
   cover: (id) => `/api/book/${id}/cover`,
+  bookText: (id) => request(`/api/book/${id}/text`),
+  saveBookText: (id, text) => request(`/api/book/${id}/text`, { method: 'POST', body: JSON.stringify({ text }) }),
   progress: (id, p) => request(`/api/book/${id}/progress`, { method: 'POST', body: JSON.stringify(p) }),
   bookmarks: (id) => request(`/api/book/${id}/bookmarks`),
   addBookmark: (id, bm) => request(`/api/book/${id}/bookmarks`, { method: 'POST', body: JSON.stringify(bm) }),

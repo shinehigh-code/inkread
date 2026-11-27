@@ -15,6 +15,10 @@ function emptyState() {
     </svg>
     <div class="et">书架还是空的</div>
     <div class="es">支持 TXT / MD / EPUB / CBZ / CBR / 7Z / CBT 与图片文件夹。点右上角「添加图书」或直接把书拖进来，文件只在本地读取，不上传任何数据。</div>
+    <div class="empty-acts">
+      <button class="btn primary" data-act="new-doc">${icon('plus', 14)}新建文档</button>
+      <button class="btn ghost" data-act="add-files">${icon('folder', 14)}添加图书</button>
+    </div>
   </div>`;
 }
 
@@ -44,6 +48,7 @@ export class LibraryView {
             <button data-v="grid" class="${this.layout === 'grid' ? 'on' : ''}" title="网格">${icon('grid', 14)}</button>
             <button data-v="list" class="${this.layout === 'list' ? 'on' : ''}" title="列表">${icon('rows', 14)}</button>
           </div>
+          <button class="btn ghost" data-act="new-doc" title="新建一篇自己的文档">${icon('edit', 14)}新建</button>
           <button class="btn primary" data-act="add-files">${icon('plus', 14)}添加图书</button>
         </div>
       </div>

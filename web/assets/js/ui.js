@@ -41,6 +41,8 @@ export const ICONS = {
   private: '<path d="M12 3.5l7 3v5.2c0 4.3-2.8 7.4-7 8.8-4.2-1.4-7-4.5-7-8.8V6.5z"/><path d="M9.5 12l1.7 1.7 3.6-4"/>',
   copy: '<rect x="8" y="8" width="11" height="11" rx="1.5"/><path d="M16 8V6.5A1.5 1.5 0 0 0 14.5 5h-9A1.5 1.5 0 0 0 4 6.5v9A1.5 1.5 0 0 0 5.5 17H8"/>',
   translate: '<path d="M4 6h9M8.5 4v2M6 6c.5 3.2 2.1 5.5 5 7M11.5 6c-.5 3.2-2.1 5.5-5 7M14 18l3.2-8 3.2 8M15.2 15h4"/>',
+  edit: '<path d="M4 20h4.2L19 9.2a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8z"/><path d="M13.8 6.6l3.6 3.6"/>',
+  zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/>',
 };
 
 export function icon(name, size = 18) {

@@ -91,6 +91,31 @@ def asset_name(tag: str) -> str:
     return f"inkread-{tag}-windows-x64.exe"
 
 
+def ensure_tag(owner: str, tag: str, commit: str) -> str:
+    """确保 tag 在远端存在，返回完整 SHA。
+
+    GitHub 的 target_commitish 只认分支名或完整 SHA，短 SHA 会 422，
+    所以先把 tag 推上去，建 Release 时就只是引用已有 tag。
+    """
+    full = subprocess.run(["git", "rev-parse", commit], cwd=ROOT,
+                          capture_output=True, text=True)
+    sha = full.stdout.strip()
+    if full.returncode != 0 or not sha:
+        print(f"{tag}：解析不到提交 {commit}")
+        return ""
+    has = subprocess.run(["git", "rev-parse", "--verify", f"refs/tags/{tag}"],
+                         cwd=ROOT, capture_output=True)
+    if has.returncode != 0:
+        subprocess.run(["git", "tag", tag, sha], cwd=ROOT, check=True)
+        print(f"{tag}：本地打 tag → {sha[:7]}")
+    remote = f"https://{owner}:{TOKEN}@github.com/{owner}/{REPO}.git"
+    r = subprocess.run(["git", "push", remote, f"refs/tags/{tag}"], cwd=ROOT,
+                       capture_output=True, text=True)
+    if r.returncode != 0 and "up-to-date" not in (r.stderr or ""):
+        print(f"{tag}：推 tag 失败 {r.stderr.strip()[:160]}")
+    return sha
+
+
 def upsert_release(owner: str, item: dict) -> dict | None:
     tag = item["tag"]
     body = RN.NOTES[tag]
@@ -109,7 +134,7 @@ def upsert_release(owner: str, item: dict) -> dict | None:
 
     payload = {
         "tag_name": tag,
-        "target_commitish": item.get("commit", "main"),
+        "target_commitish": item.get("sha") or item.get("commit", "main"),
         "name": name,
         "body": body,
         "draft": False,
@@ -183,6 +208,7 @@ def main() -> int:
 
     for it in items:
         step(f"发版 {it['tag']}")
+        it["sha"] = ensure_tag(owner, it["tag"], it["commit"])
         rel = upsert_release(owner, it)
         if rel and not DRY:
             upload(owner, rel, it)

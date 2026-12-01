@@ -188,6 +188,18 @@ if md:
     check("md 章节总数与目录一致", all(c["total"] == len(toc) for c in chapters))
     check("md 章节标题与目录一致", [c["title"] for c in chapters] == [t["title"] for t in toc])
 
+# 5b. 分章不能有行数上限：旧版只扫前 6000 行，长篇 400 章之后全被并进末章
+from app.textproc import MAX_CHAPTERS, split_chapters
+
+_long_lines = []
+for _i in range(500):
+    _long_lines.append(f"第{_i}章 标题{_i}")
+    _long_lines.extend([""] + ["正文一段普通叙述，用来把行数撑过六千。"] * 12)
+_long = "\n".join(_long_lines)
+check("长文分章不被行数截断", len(_long.splitlines()) > 6000
+      and len(split_chapters(_long)) == 500, f"{len(_long.splitlines())} 行 -> {len(split_chapters(_long))} 章")
+check("分章总数有上限兜底", len(split_chapters("\n".join(f"第{i}章 t" for i in range(MAX_CHAPTERS + 500)))) == MAX_CHAPTERS)
+
 # 6. EPUB
 epub = next((b for b in by_kind.get("epub", [])), None)
 if epub:

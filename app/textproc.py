@@ -72,16 +72,31 @@ _CHAPTER_RES = [
 ]
 
 
-def split_chapters(text: str, limit: int = 6000) -> list[dict]:
-    """返回 [{title, start}]，start 为行号。识别不出章节时返回单章。"""
+# 章节数上限，防止异常文件（每行都像标题）撑爆目录
+MAX_CHAPTERS = 4000
+# 行首字符预筛：绝大多数正文行不必走正则
+_HEAD_CHARS = frozenset("第序楔前引终尾后番Cc#")
+
+
+def split_chapters(text: str, limit: int = 0) -> list[dict]:
+    """返回 [{title, start}]，start 为行号。识别不出章节时返回单章。
+
+    全量扫描。早先默认只扫前 6000 行，长篇（约 400 章往后）的新章节会被
+    并进最后一章，目录里看不到；limit 保留为「最多扫多少行」，0 表示不限。
+    """
     lines = text.splitlines()
+    scan = lines[:limit] if limit > 0 else lines
     marks: list[tuple[int, str]] = []
-    for i, line in enumerate(lines[:limit]):
+    for i, line in enumerate(scan):
+        s = line.lstrip()
+        if not s or s[0] not in _HEAD_CHARS:
+            continue
         for rx in _CHAPTER_RES:
             if rx.match(line):
-                title = line.strip()
-                marks.append((i, title[:50]))
+                marks.append((i, s[:50]))
                 break
+        if len(marks) >= MAX_CHAPTERS:
+            break
     if len(marks) < 2:
         return [{"title": "正文", "start": 0}]
     chapters: list[dict] = []

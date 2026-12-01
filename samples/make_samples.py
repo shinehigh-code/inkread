@@ -262,10 +262,29 @@ def make_pdf():
     doc.close()
 
 
+def make_dense_md():
+    """短章节密集文档：每个小标题都算一章。
+
+    章节越短，滚动模式里「DOM 保留几块」和「预留多少像素」越容易对不上，
+    补一章又被裁一章就成死循环。这份样本专门用来守住那个回归。
+    """
+    lines = ["# 长笔记测试", ""]
+    for i in range(1, 41):
+        lines += [
+            f"# 第 {i} 节",
+            "",
+            f"这是第 {i} 节的内容，模拟把每个小标题都当成分章的笔记文档。",
+            "每节只有三四行，高度很短。",
+            "",
+        ]
+    (HERE / "longnote.md").write_text("\n".join(lines), encoding="utf-8")
+
+
 if __name__ == "__main__":
     make_novel()
     make_long_novel()
     make_md()
+    make_dense_md()
     make_epub()
     make_comic()
     make_pdf()

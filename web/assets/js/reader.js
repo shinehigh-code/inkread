@@ -561,7 +561,11 @@ export class TextReader {
       this.trimChain();
     } finally {
       this._chainBusy = false;
-      if (changed && (this.needsMoreAbove() || this.needsMoreBelow())) {
+      // 补完还不够就接着补，但要设上限：万一两个阈值又因某种原因对不上，
+      // 这层保险能兜住，不至于把主线程锁死。真正的用户滚动会重置计数。
+      this._chainRuns = (this._chainRuns || 0) + 1;
+      if (changed && this._chainRuns < 8
+        && (this.needsMoreAbove() || this.needsMoreBelow())) {
         setTimeout(() => this.fillChain(), 0);
       }
     }
@@ -569,28 +573,49 @@ export class TextReader {
 
   maybeExtendChain() {
     if (this._chainBusy) return;
-    if (this.needsMoreAbove() || this.needsMoreBelow()) this.fillChain();
+    if (this.needsMoreAbove() || this.needsMoreBelow()) {
+      this._chainRuns = 0;   // 新的一轮，重新给自续次数
+      this.fillChain();
+    }
   }
 
-  /** 快到底了：提前一屏半就把下一章接上，滚动时看不到接缝 */
+  /** 快到底了：提前不到一屏就把下一章接上，滚动时看不到接缝。
+   *
+   * 预留距离绝不能超过一屏：超过了就意味着「无论滚到哪都算接近底部」。
+   * 短章节的文档（笔记里每个小标题都算一章）会因此每帧补一章，
+   * 补满又立刻被 trimChain 裁掉，主线程被死循环占满。
+   */
   needsMoreBelow() {
     const pv = this.$pv;
     if (!pv) return false;
-    const margin = Math.max(900, pv.clientHeight * 1.5);
+    const margin = Math.max(240, pv.clientHeight * 0.9);
     return pv.scrollTop + pv.clientHeight > pv.scrollHeight - margin;
   }
 
   needsMoreAbove() {
     const pv = this.$pv;
-    return !!pv && pv.scrollTop < 700;
+    if (!pv) return false;
+    return pv.scrollTop < Math.max(300, pv.clientHeight * 0.5);
   }
 
-  /** DOM 里最多留 4 块，离当前章节太远的从上方裁掉并补偿滚动量 */
+  /** 裁剪上方块：按「保留多少像素」算，不按块数。
+   *
+   * 按块数裁剪会跟 needsMoreBelow 的像素阈值打架 —— 短章节时 3 块加起来
+   * 还不到一屏，补一章立刻又得裁一章，两边互相触发形成死循环。
+   * 这里保证当前章上方始终留着两屏内容，长章节一块两块就够，短章节多留几块。
+   */
   trimChain() {
-    while (this.chain.length > 3) {
+    const pv = this.$pv;
+    if (!pv) return;
+    const keepAbove = Math.max(pv.clientHeight * 2, 1200);
+    while (this.chain.length > 2) {
       const idx = this.chain.findIndex((b) => b.ch === this.ch);
-      if (idx <= 1) break;
-      const pv = this.$pv;
+      if (idx <= 0) break;
+      const first = this.chain[0];
+      const cur = this.chain[idx];
+      // 首块底部到当前块顶部的距离，够两屏才裁
+      const above = cur.el.offsetTop - (first.el.offsetTop + first.el.offsetHeight);
+      if (above < keepAbove) break;
       // 先记下滚动位置和总高，再移除；移除后浏览器会把 scrollTop 直接钳到新的上限，
       // 所以必须自己按「总高实际减少了多少」重新算，不能只减块高
       // （块之间的分隔线会跟着增删，差几十像素）。

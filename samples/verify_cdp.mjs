@@ -711,6 +711,35 @@ try {
     t12.chEnd > t12.ch0 && t12.chain.length > 1, JSON.stringify({ ch0: t12.ch0, chEnd: t12.chEnd, seen: t12.seen }));
   ok('拼接章节连续不跳号', t12.contiguous, JSON.stringify(t12.chain));
   ok('滚动模式拖到底到全书末尾', /100%/.test(t12.label), t12.label);
+
+  // 10b. 回归：短章节密集文档（笔记里每个小标题都算一章）不得陷入补裁死循环。
+  // 曾经的 bug：needsMoreBelow 的预留距离是 1200px，而 trimChain 只留 3 块
+  // （约 750px），条件恒为真 —— 每秒补裁 2500 次，scrollTop 被补偿拉回原点，
+  // 表现为滚不动、回退闪屏、主线程卡死。
+  const dense = lib.books.find((b) => b.title.includes('长笔记'));
+  if (dense) {
+    await reset(dense.id);
+    await hardNav(`#/read/${dense.id}`, '.page-view');
+    const t12b = await evalJs(cdp, sid, `(async () => {
+      const wait = (ms) => new Promise(x => setTimeout(x, ms));
+      const r = window.__inkReader;
+      const pv = document.getElementById('pv');
+      let fills = 0, trims = 0;
+      const of = r.fillChain.bind(r);
+      r.fillChain = function () { fills++; return of(); };
+      const ot = r.trimChain.bind(r);
+      r.trimChain = function () { trims++; return ot(); };
+      for (let i = 0; i < 20; i++) {
+        pv.scrollTop += 300;
+        await wait(70);
+      }
+      return { fills, trims, ch: r.ch, total: r.total, chain: r.chain.map(b => b.ch) };
+    })()`);
+    ok('密集短章节不会反复补裁', t12b.fills < 80 && t12b.trims < 80,
+      JSON.stringify({ fills: t12b.fills, trims: t12b.trims, chain: t12b.chain }));
+    ok('密集短章节能连续滚到后段', t12b.ch >= 8,
+      JSON.stringify({ ch: t12b.ch, total: t12b.total }));
+  }
   await fetch(`${BASE}/api/settings`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode: 'page' }),

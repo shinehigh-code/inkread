@@ -136,11 +136,11 @@ tools/publish.py     发布到 GitHub
 
 ```bash
 python samples/make_samples.py         # 生成样例书（GBK 小说、Big5 繁体、MD、EPUB、PDF、CBZ、7Z、图片文件夹）
-python samples/smoke_test.py           # 后端接口，76 项
-python samples/test_cli_open.py        # 「用墨读打开」链路，7 项（加 --exe 测打包版）
+python samples/smoke_test.py           # 后端接口回归，跑完打印通过数和失败项
+python samples/test_cli_open.py        # 「用墨读打开」链路（加 --exe 测打包版）
 python samples/run_dev.py              # 开发模式：起服务并导入样例，打印 PORT
-node samples/verify_cdp.mjs <端口>     # 界面交互，29 项；零 npm 依赖，Node 22 原生 CDP 直连 Edge
-node samples/test_features.js <端口>   # 界面交互，36 项（需要 Playwright + 系统 Edge；设 INKREAD_HEADLESS=1 可无头）
+node samples/verify_cdp.mjs <端口>     # 界面交互回归；零 npm 依赖，Node 22 原生 CDP 直连 Edge
+node samples/test_features.js <端口>   # 界面交互回归（需要 Playwright + 系统 Edge；设 INKREAD_HEADLESS=1 可无头）
 ```
 
 ## 许可

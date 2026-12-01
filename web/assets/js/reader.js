@@ -100,6 +100,11 @@ export class TextReader {
 
     <div class="stage" id="stage">
       <div class="page-view" id="pv"><div class="flow" id="flow"></div></div>
+      <div class="r-rail" id="rrail" title="全书进度：拖动可跳到任意位置">
+        <div class="r-rail-track"></div>
+        <div class="r-rail-fill" id="rrailfill"></div>
+        <div class="r-rail-dot" id="rraildot"></div>
+      </div>
       <button class="zone l" data-act="prev" tabindex="-1" aria-label="上一页"></button>
       <button class="zone c" data-act="chrome" tabindex="-1" aria-label="显示或隐藏工具栏"></button>
       <button class="zone r" data-act="next" tabindex="-1" aria-label="下一页"></button>
@@ -230,6 +235,7 @@ export class TextReader {
     this.speaker = new Speaker(this);
     this.fillVoices();
     this.bindWheel();
+    this.bindRail();
     syncPrivateUI(this);
 
     this.loadChapter(this.ch, this.curPage, this.scrollRatio);
@@ -246,6 +252,55 @@ export class TextReader {
    * 但连着几个负值加起来照样能凑够一页。所以再记一个「刚翻过哪边」，
    * 520ms 内不接受反向翻页——真人不可能刚往下翻完半秒内又往上翻。
    */
+  /** 右侧全书进度轨：拖动跳转
+   *
+   * 滚动模式的容器里只装相邻几章（拼接窗口），原生滚动条的比例表示的是
+   * 「这几章里的位置」而不是全书，所以它永远不会随阅读变短，拖到顶端也只是
+   * 回到当前窗口开头，回不到书首。这里自绘一条按全书进度排布的轨，
+   * 拖动直接换算成「第几章 + 章内比例」，复用底部滑块那套 seekBook。
+   */
+  bindRail() {
+    const rail = this.$('#rrail');
+    if (!rail) return;
+    let dragging = false;
+    const valueAt = (clientY) => {
+      const r = rail.getBoundingClientRect();
+      if (!r.height) return null;
+      const v = Math.min(1, Math.max(0, (clientY - r.top) / r.height));
+      return String(Math.round(v * 1000));
+    };
+    const apply = (clientY, commit) => {
+      const val = valueAt(clientY);
+      if (val == null) return;
+      if (commit) this.seekBook(val);
+      else this.previewBook(val);
+    };
+    rail.addEventListener('pointerdown', (e) => {
+      if (this.s.mode !== 'scroll') return;
+      e.preventDefault();
+      dragging = true;
+      rail.classList.add('drag');
+      try {
+        rail.setPointerCapture(e.pointerId);
+      } catch {}
+      apply(e.clientY, false);
+    });
+    rail.addEventListener('pointermove', (e) => {
+      if (dragging) apply(e.clientY, false);
+    });
+    const end = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      rail.classList.remove('drag');
+      try {
+        rail.releasePointerCapture(e.pointerId);
+      } catch {}
+      apply(e.clientY, true);
+    };
+    rail.addEventListener('pointerup', end);
+    rail.addEventListener('pointercancel', end);
+  }
+
   bindWheel() {
     let acc = 0;
     let lastT = 0;
@@ -671,6 +726,7 @@ export class TextReader {
       this.seekRatio = withinRatio == null ? 0 : Math.min(1, Math.max(0, withinRatio));
       this.chTitle = data.title;
       this._blockCache.set(idx, data);
+      this.el.classList.toggle('scroll-mode', this.s.mode === 'scroll');
       if (this.s.mode === 'scroll') {
         this.$stage.classList.add('scroll');
         this.buildChain(idx, data);
@@ -849,6 +905,14 @@ export class TextReader {
     const sl = this.$('#pgsld');
     // 滑块代表全书进度（不是章内进度），这样单章书拖到底是停在末尾而不是跳回开头
     if (sl && document.activeElement !== sl) sl.value = String(Math.round(this.pct() * 1000));
+    // 右侧进度轨：填充高度与圆点位置都按全书百分比走，滚动中每帧刷新
+    const fill = this.$('#rrailfill');
+    if (fill) {
+      const p = (this.pct() * 100).toFixed(2) + '%';
+      fill.style.height = p;
+      const dot = this.$('#rraildot');
+      if (dot) dot.style.top = p;
+    }
     const prev = this.$('[data-act="prev-ch"]');
     const next = this.$('[data-act="next-ch"]');
     if (prev) prev.disabled = this.ch <= 0;

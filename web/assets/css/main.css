@@ -391,18 +391,33 @@ body.has-reader .shell { display: none; }
 .ch-block + .ch-block { margin-top: 2.4em; padding-top: 2.4em; border-top: 1px solid var(--line); }
 /* 滚动模式必须把点击翻页层彻底移开，否则它会盖住右侧滚动条，导致滑块无法拖动。 */
 .stage.scroll .zone { display: none; }
-.stage.scroll .page-view::-webkit-scrollbar { width: 12px; }
-.stage.scroll .page-view::-webkit-scrollbar-thumb {
-  background: var(--text-3);
-  border: 3px solid transparent;
-  background-clip: content-box;
-  min-height: 36px;
+/* 滚动模式的容器只装相邻几章，原生滚动条按「当前窗口」算比例，
+   永远不变短、拖到顶也回不到书首。隐藏它，改用下面自绘的全书进度轨。 */
+.stage.scroll .page-view::-webkit-scrollbar { width: 0; height: 0; }
+
+/* 右侧全书进度轨（仅滚动模式） */
+.r-rail { display: none; }
+.stage.scroll .r-rail {
+  display: block;
+  position: absolute; top: 10px; bottom: 10px; right: 6px; width: 18px;
+  z-index: 6; cursor: pointer; touch-action: none;
 }
-.stage.scroll .page-view::-webkit-scrollbar-thumb:hover,
-.stage.scroll .page-view::-webkit-scrollbar-thumb:active {
-  background: var(--accent);
-  background-clip: content-box;
+.r-rail-track {
+  position: absolute; left: 50%; top: 0; bottom: 0; width: 3px;
+  margin-left: -1.5px; border-radius: 2px; background: var(--line-2);
 }
+.r-rail-fill {
+  position: absolute; left: 50%; top: 0; width: 3px;
+  margin-left: -1.5px; border-radius: 2px; background: var(--accent); opacity: .8;
+}
+.r-rail-dot {
+  position: absolute; left: 50%; top: 0; width: 9px; height: 9px;
+  margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+  opacity: 0; transition: opacity .14s ease;
+}
+.r-rail:hover .r-rail-dot,
+.r-rail.drag .r-rail-dot { opacity: 1; }
 
 /* 点击翻页区只放在正文两侧的留白，不再覆盖正文，确保文字可以框选。 */
 .zone {
@@ -438,6 +453,12 @@ body.has-reader .shell { display: none; }
 }
 .r-bottom .ch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r-bottom .chapter-progress { flex: 1; min-width: 100px; display: flex; align-items: center; padding: 8px 0; }
+/* 滚动模式下底栏滑块与右侧进度轨重复，挪到屏幕外只留键盘可达性
+   （Tab 可聚焦、方向键可调）；翻页模式没有右侧轨，滑块照旧留在底栏。 */
+.reader.scroll-mode .r-bottom .chapter-progress {
+  position: absolute; left: -9999px; top: 0; width: 1px; height: 1px;
+  min-width: 0; overflow: hidden; padding: 0;
+}
 .r-bottom input[type="range"] {
   -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 2px;
   background: var(--line-2); cursor: pointer; min-width: 80px;
@@ -449,7 +470,7 @@ body.has-reader .shell { display: none; }
 .r-bottom input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-soft); }
 .r-bottom .page-label {
   font-size: 11.5px; color: var(--text-3); flex: none; font-variant-numeric: tabular-nums;
-  min-width: 150px; text-align: right; white-space: nowrap;
+  min-width: 150px; margin-left: auto; text-align: right; white-space: nowrap;
 }
 .r-bottom .pg-btn { width: 28px; height: 28px; }
 

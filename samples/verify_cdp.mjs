@@ -712,6 +712,46 @@ try {
   ok('拼接章节连续不跳号', t12.contiguous, JSON.stringify(t12.chain));
   ok('滚动模式拖到底到全书末尾', /100%/.test(t12.label), t12.label);
 
+  // 10a. 右侧全书进度轨：容器只装相邻几章，原生滚动条比例是「当前窗口」，
+  // 曾经它既不变短、拖到顶端也回不到书首；现在换成按全书进度排布的自绘轨。
+  const t12r = JSON.parse(await evalJs(cdp, sid, `(async () => {
+    const wait = (ms) => new Promise(x => setTimeout(x, ms));
+    const r = window.__inkReader;
+    const rail = document.getElementById('rrail');
+    const sl = document.getElementById('pgsld');
+    const railShown = getComputedStyle(rail).display !== 'none' && rail.offsetHeight > 100;
+    // 滑块被挪到屏幕外（left:-9999px），用「完全落在视口左侧」判断已隐藏
+    const slHidden = sl.getBoundingClientRect().right < 0;
+    const read = () => ({
+      pct: Math.round(r.pct() * 100),
+      fill: parseFloat(document.getElementById('rrailfill').style.height) || 0,
+    });
+    // 拖到顶端：必须回到书首
+    const dragTo = async (ratio) => {
+      const box = rail.getBoundingClientRect();
+      const y = box.top + box.height * ratio;
+      const ev = (type) => rail.dispatchEvent(new PointerEvent(type,
+        { clientY: y, clientX: box.left + 9, pointerId: 1, bubbles: true, cancelable: true }));
+      ev('pointerdown');
+      await wait(60);
+      ev('pointerup');
+      await wait(900);
+    };
+    await dragTo(0.5);
+    const mid = { ch: r.ch, pct: read().pct, total: r.total };
+    const shown = read();
+    await dragTo(0);
+    const top = { ch: r.ch, pct: read().pct, scrollTop: Math.round(document.getElementById('pv').scrollTop) };
+    return JSON.stringify({ railShown, slHidden, mid, shown, top });
+  })()`));
+  ok('右侧进度轨在滚动模式可见', t12r.railShown, JSON.stringify(t12r));
+  ok('底栏滑块已隐藏（与进度轨不再重复）', t12r.slHidden, JSON.stringify(t12r));
+  ok('进度轨填充跟随全书进度', Math.abs(t12r.shown.fill - t12r.shown.pct) <= 3 && t12r.shown.pct > 0,
+    JSON.stringify(t12r.shown));
+  ok('进度轨拖到中间跳到全书一半', t12r.mid.pct >= 40 && t12r.mid.pct <= 60, JSON.stringify(t12r.mid));
+  ok('进度轨拖到顶端回到书首', t12r.top.ch === 0 && t12r.top.pct <= 1 && t12r.top.scrollTop <= 2,
+    JSON.stringify(t12r.top));
+
   // 10b. 回归：短章节密集文档（笔记里每个小标题都算一章）不得陷入补裁死循环。
   // 曾经的 bug：needsMoreBelow 的预留距离是 1200px，而 trimChain 只留 3 块
   // （约 750px），条件恒为真 —— 每秒补裁 2500 次，scrollTop 被补偿拉回原点，

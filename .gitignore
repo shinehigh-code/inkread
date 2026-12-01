@@ -3,6 +3,7 @@
 .devdata/
 .diagdata/
 .testdata/
+.testdata_stress/
 *.log
 
 # 构建产物
@@ -21,6 +22,8 @@ samples/*.cbz
 samples/*.7z
 samples/comic_folder/
 samples/_cover.png
+samples/stress/
+samples/longnote.md
 shots/
 
 # 本地发布辅助脚本（含本机路径与代理端口，不入库）
